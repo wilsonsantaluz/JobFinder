@@ -1,0 +1,21 @@
+[
+  {
+    "company": "Stone",
+    "adapter": "greenhouse",
+    "board": "stone",
+    "careers_url": "https://jornada.stone.com.br/vagas-abertas",
+    "board_url": "https://job-boards.greenhouse.io/stone"
+  },
+  {
+    "company": "Grupo QuintoAndar",
+    "adapter": "greenhouse",
+    "board": "quintoandar",
+    "careers_url": "https://job-boards.greenhouse.io/quintoandar"
+  },
+  {
+    "company": "Nubank",
+    "adapter": "greenhouse",
+    "board": "nubank",
+    "careers_url": "https://job-boards.greenhouse.io/nubank"
+  }
+]
