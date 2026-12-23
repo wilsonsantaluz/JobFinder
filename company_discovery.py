@@ -347,7 +347,7 @@ def visit_company(db,client,run,company,page_budget=6):
     db.execute("UPDATE companies SET last_checked=?,state=? WHERE domain=?",(utcnow(),state,domain))
     return {"domain":domain,"state":state,"sources":count,"native_jobs":found,"pages":pages}
 
-def run_discovery(db,client,config,limit,page_budget):
+def run_discovery(db,client,config,limit,page_budget,due_before=None):
     db.row_factory=sqlite3.Row
     db.executescript(SCHEMA+SCHEMA_KB)
     with db:
@@ -356,7 +356,7 @@ def run_discovery(db,client,config,limit,page_budget):
         for source in config.get("directories",[]):
             if source.get("adapter")=="member_links":
                 added+=discover_directory(db,client,run,source)
-        rows=db.execute("SELECT * FROM companies ORDER BY last_checked IS NOT NULL,last_checked,domain LIMIT ?",(limit,)).fetchall()
+        rows=db.execute("SELECT * FROM companies WHERE (? IS NULL OR last_checked IS NULL OR last_checked<=?) ORDER BY last_checked IS NOT NULL,last_checked,domain LIMIT ?",(due_before,due_before,limit)).fetchall()
         visits=[visit_company(db,client,run,r,page_budget) for r in rows]
         db.execute("UPDATE discovery_runs SET finished_at=?,discovered=?,visited=? WHERE id=?",(utcnow(),added,len(visits),run))
     return {"run_id":run,"new_companies":added,"visited":len(visits),"total_companies":db.execute("SELECT count(*) FROM companies").fetchone()[0],

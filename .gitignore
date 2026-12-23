@@ -6,3 +6,4 @@ __pycache__/
 report.json
 private/
 discovery_report.json
+companies_export.csv

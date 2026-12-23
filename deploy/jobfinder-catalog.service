@@ -1,0 +1,26 @@
+[Unit]
+Description=JobFinder employer catalog expansion
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=jobfinder
+Group=jobfinder
+WorkingDirectory=/opt/jobfinder
+StateDirectory=jobfinder
+ExecStart=/usr/bin/python3 /opt/jobfinder/catalog_service.py --db /var/lib/jobfinder/jobfinder.sqlite3 --config /opt/jobfinder/discovery_sources.json run --tasks 20 --visits 30 --interval 900
+Restart=on-failure
+RestartSec=60
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

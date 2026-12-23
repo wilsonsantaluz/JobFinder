@@ -25,3 +25,7 @@ Antes de alterar código, leia README e testes e produza um plano curto. Faça c
 ## v0.2 — base de descoberta disponível
 
 Comece por company_discovery.py, discovery_sources.json e tests/test_discovery.py. Evolua o catálogo de fontes setoriais com adaptadores específicos comprovados (ACATE, entidades regionais de Goiás, ERP, logística, indústria, saúde); nunca importar todos os links de uma página indiscriminadamente. Implemente paginação incremental por diretório e validação de proveniência/empregador. Priorize links oficiais e JSON-LD; o próximo passo é Playwright autorizado, APIs Lever/Ashby e revisão de fontes dinâmicas. Preserve a rotação de empresas, evidência, estados e SQLite; acrescente migrações, snapshots de anúncios e métricas. Não acople coleta a envio de currículos.
+
+## v0.3 — serviço contínuo
+
+Use catalog_service.py para ampliar o catálogo via fila SQLite com lease recuperável, reintento, paginação observada e registro de perfis sem domínio verificável. Mantenha as fontes institucionais separadas dos adaptadores de vagas. Próximos passos: validar HTML real de cada fonte, adicionar adaptadores de outros setores e regiões, incorporar importações de listas públicas licenciadas, deduplicação por aliases/identidade legal com evidência, Playwright autorizado e dashboard. Nunca inferir contratação a partir de associação empresarial.

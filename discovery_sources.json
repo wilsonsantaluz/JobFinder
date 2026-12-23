@@ -10,8 +10,28 @@
       "name": "ACATE",
       "url": "https://www.acate.com.br/associados/",
       "sector": "Tecnologia",
+      "adapter": "acate_profiles",
+      "note": "Listagem e perfis paginados; sem site explícito fica pendente."
+    },
+    {
+      "name": "ASSESPRO-BA",
+      "url": "https://assespro-ba.org.br/tabela-empresas-associadas/",
+      "sector": "Software e serviços de TI / Bahia",
+      "adapter": "member_table"
+    },
+    {
+      "name": "Porto Digital",
+      "url": "https://embarcadas.portodigital.org/",
+      "sector": "Tecnologia / Pernambuco",
       "adapter": "manual_review",
-      "note": "Diretório paginado com páginas de perfil; adaptador específico pendente."
+      "note": "Página dinâmica; integrar somente após confirmar fonte e formato autorizado."
+    },
+    {
+      "name": "Sindinformática Goiás",
+      "url": "https://sindinformatica.com.br/",
+      "sector": "TI / Goiás",
+      "adapter": "manual_review",
+      "note": "Entidade institucional; catálogo associado ainda precisa de adaptador."
     }
   ],
   "seeds": [

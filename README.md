@@ -27,7 +27,7 @@ Leia CODEX_PROMPT.md para evolução por etapas. Não publique currículos, cred
 
 ## CompanyDiscovery v0.2 — empresas antes de vagas
 
-O novo módulo importa 32 empresas iniciais com evidência de origem (ABFintechs e sites institucionais de ERP, WMS e agronegócio). O catálogo inicial não significa que elas estão contratando. O adaptador de associados ABFintechs extrai somente links explicitamente rotulados como sites de empresas, em português ou inglês, e amplia o catálogo automaticamente. ACATE fica cadastrada como fonte a revisar: exige adaptador de paginação/perfis.
+O novo módulo importa 32 empresas iniciais com evidência de origem (ABFintechs e sites institucionais de ERP, WMS e agronegócio). O catálogo inicial não significa que elas estão contratando. O adaptador de associados ABFintechs extrai somente links explicitamente rotulados como sites de empresas, em português ou inglês, e amplia o catálogo automaticamente. A versão 0.3 acrescenta o adaptador de paginação/perfis ACATE e o de tabela ASSESPRO-BA. Consulte o serviço contínuo abaixo.
 
 ```bash
 python company_discovery.py --limit 30 --page-budget 6
@@ -50,3 +50,38 @@ As execuções compartilham jobfinder.sqlite3, preservando as tabelas antigas. E
 | jobs, scans | Histórico original dos boards Greenhouse |
 
 O banco é gerado localmente, não versionado. URLs não comprovadas e páginas indisponíveis nunca são consideradas vagas confirmadas. A exploração é limitada, respeita robots.txt para páginas, recusa domínios bloqueados, IPs diretos, DNS privado e redirecionamentos externos; não é um isolamento de rede completo (execute com egress e permissões restritas se estiver em servidor). Sites que exigem JavaScript, autenticação ou mudam de domínio precisam revisão. Não foi validada coleta real de ponta a ponta nesta entrega.
+
+## Serviço contínuo de expansão v0.3
+
+O serviço consulta diretórios de empresas, não sites de vagas. A fila de tarefas SQLite registra páginas, perfis, leases, tentativas, backoff e próximas verificações. É possível executar continuamente em uma VPS ou em rodadas por cron. O processo não envia candidaturas.
+
+```bash
+python catalog_service.py init
+python catalog_service.py run --once --tasks 30 --visits 30
+python catalog_service.py status
+python catalog_service.py export --output companies_export.csv
+# Serviço contínuo, com revisita de empresas a cada 48 horas:
+python catalog_service.py run --interval 900 --tasks 20 --visits 30 --revisit-hours 48
+```
+
+Para só ampliar o catálogo, use `--visits 0`. O limite é por rodada, não por total. O arquivo SQLite antigo é preservado; são acrescentadas quatro tabelas (sem dados pessoais):
+
+- `catalog_tasks`: fila persistente e deduplicada de fontes/páginas/perfis, lease para retomada e next_due.
+- `catalog_events`: histórico de resultados, falhas, quantidades e motivos.
+- `company_leads`: perfis empresariais observados, com site encontrado ou revisão pendente.
+- `catalog_cycles`: métricas de rodadas e progresso.
+
+### Fontes da expansão
+
+| Fonte | Tratamento |
+|---|---|
+| [ABFintechs](https://abfintechs.com.br/associados) | Links rotulados de associados |
+| [ACATE](https://www.acate.com.br/associados/) | Links de perfis e páginas observados; seguir apenas no domínio institucional; extrair site explicitamente identificado |
+| [ASSESPRO-BA](https://assespro-ba.org.br/tabela-empresas-associadas/) | Tabela com colunas de associada e site |
+| Porto Digital e Sindinformática Goiás | Cadastradas para revisão, não coletadas ainda |
+
+Os adaptadores foram testados com fixtures representativas, não com uma coleta integral ao vivo. O diretório ACATE apresentou erros ocasionais na consulta pública; páginas vazias ou malformadas entram em retry, e perfis sem destino inequívoco ficam como needs_review. Sites de empresas continuam sendo candidatos, não confirmação de que contratam. A mesma origem pode repetir empresas de outro diretório; deduplicação é por hostname normalizado (não identifica automaticamente controladoras, marcas, aliases ou CNPJ).
+
+### Executar em Linux
+
+Use o exemplo `deploy/jobfinder-catalog.service` com Python 3.11+ e um usuário sem privilégios. Ajuste os caminhos e permissões antes de instalar; não exponha o SQLite ou credenciais publicamente. O serviço foi projetado para um único worker por banco. Leases evitam perder tarefas após interrupção, mas o isolamento de rede do crawler exige egress restrito. Não contorna robots, CAPTCHA, bloqueios ou autenticação. Respeita Retry-After quando o servidor retorna 429/503 e aplica backoff. O serviço é entregue como código, não foi implantado nem iniciado em uma VPS.
