@@ -2,6 +2,7 @@
 import argparse
 import html
 import json
+from http.client import IncompleteRead
 import re
 import sqlite3
 import time
@@ -57,7 +58,10 @@ class Client:
         req = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})
         with self.opener.open(req, timeout=20) as response:
             check_url(response.url)
-            raw = response.read(5_000_001)
+            try:
+                raw = response.read(5_000_001)
+            except IncompleteRead as exc:
+                raise OSError("Resposta truncada pelo servidor") from exc
             if len(raw) > 5_000_000:
                 raise ValueError("Resposta excede limite de tamanho")
             return raw.decode("utf-8", errors="replace"), response.url

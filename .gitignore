@@ -7,3 +7,4 @@ report.json
 private/
 discovery_report.json
 companies_export.csv
+.env

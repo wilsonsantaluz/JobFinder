@@ -1,0 +1,24 @@
+name: deploy
+on:
+  push:
+    branches: [main]
+concurrency: deploy-jobfinder
+permissions:
+  contents: read
+jobs:
+  deploy:
+    # Roda apenas em push na main (nunca em pull request) no runner self-hosted do servidor 61.
+    runs-on: [self-hosted, jobfinder]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (os testes rodam dentro do Dockerfile)
+        run: docker compose build
+      - name: Subir containers (volume de dados preservado)
+        run: docker compose up -d --remove-orphans catalog dashboard
+      - name: Health check
+        run: |
+          for i in $(seq 1 20); do
+            docker exec jobfinder-dashboard python -c "import urllib.request,sys;sys.exit(0 if b'ok' in urllib.request.urlopen('http://127.0.0.1:18765/health',timeout=3).read() else 1)" && exit 0
+            sleep 3
+          done
+          docker logs --tail 50 jobfinder-dashboard; exit 1

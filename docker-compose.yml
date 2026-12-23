@@ -1,0 +1,32 @@
+name: jobfinder
+services:
+  catalog:
+    build: .
+    image: jobfinder:latest
+    container_name: jobfinder-catalog
+    restart: unless-stopped
+    command: ["python","catalog_service.py","--db","/var/lib/jobfinder/jobfinder.sqlite3","--config","discovery_sources.json","run","--tasks","20","--visits","30","--interval","900"]
+    volumes: ["jobfinder-data:/var/lib/jobfinder"]
+    mem_limit: 512m
+  dashboard:
+    image: jobfinder:latest
+    container_name: jobfinder-dashboard
+    restart: unless-stopped
+    depends_on: [catalog]
+    command: ["sh","-c","python dashboard.py --db /var/lib/jobfinder/jobfinder.sqlite3 --port 18765 & exec python /opt/forward.py 18765"]
+    volumes: ["jobfinder-data:/var/lib/jobfinder"]
+    ports: ["127.0.0.1:18765:18766"]
+    mem_limit: 256m
+  cloudflared:
+    # Túnel Cloudflare. Ativar com: docker compose --profile tunnel up -d
+    # Token em .env (TUNNEL_TOKEN=...), fora do git. Proteger o hostname com Cloudflare Access.
+    image: cloudflare/cloudflared:latest
+    profiles: ["tunnel"]
+    container_name: jobfinder-cloudflared
+    restart: unless-stopped
+    command: ["tunnel","--no-autoupdate","run"]
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on: [dashboard]
+volumes:
+  jobfinder-data:
