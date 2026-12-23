@@ -62,6 +62,16 @@ def turnstile_verify(secret, token, ip=""):
         return False
 CACHEABLE = ("/", "/empresas", "/sobre", "/privacidade", "/api/vagas", "/feed.xml", "/robots.txt", "/sitemap.xml")
 
+def css_version():
+    import hashlib
+    try:
+        return hashlib.sha1(CSS.read_bytes()).hexdigest()[:10]
+    except OSError:
+        return "0"
+
+CSS_VERSION = css_version()          # muda a URL do CSS a cada alteração: navegadores e Cloudflare não servem versão velha
+EMAIL_LINK = f'<!--email_off--><a href="mailto:{OWNER_EMAIL}">{OWNER_EMAIL}</a><!--/email_off-->'   # sem ofuscação do Cloudflare (nosso CSP bloqueia o script que a desfaz)
+
 def esc(value):
     return html.escape(str(value if value is not None else ""), quote=True)
 
@@ -189,7 +199,7 @@ def shell(title, body, ctx=None, desc="Vagas de tecnologia verificadas direto na
         auth = ""
     return ('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{esc(title)}</title><meta name="description" content="{esc(desc)}"><meta name="robots" content="index,follow">'
-            '<link rel="stylesheet" href="/site.css"><link rel="alternate" type="application/atom+xml" href="/feed.xml" title="Novas vagas"></head><body>'
+            '<link rel="stylesheet" href="/site.css?v=' + CSS_VERSION + '"><link rel="alternate" type="application/atom+xml" href="/feed.xml" title="Novas vagas"></head><body>'
             '<header class="top"><a class="brand" href="/"><span class="logo">JF</span>JobFinder</a>'
             f'<nav><a href="/">Vagas</a><a href="/empresas">Empresas</a><a href="/sobre">Como funciona</a><a href="/sobre-mim">Sobre o autor</a>{auth}</nav></header>'
             f'<main>{body}</main>'
@@ -389,7 +399,7 @@ PRIVACY = """<h1>Privacidade e termos</h1>
 <li><strong>Verificação anti-robô</strong>: no cadastro usamos o Cloudflare Turnstile, que processa dados técnicos do seu navegador para distinguir pessoas de robôs.</li>
 <li><strong>Cookie de sessão</strong> estritamente necessário para manter você logado (30 dias). Não usamos cookies de publicidade ou análise.</li></ul>
 <h2>Contato do operador</h2>
-<p>Dúvidas, pedidos de remoção de comentário ou de dados: <a href="mailto:wilsonluzdev@gmail.com">wilsonluzdev@gmail.com</a>. Mensagens enviadas pelo formulário de contato chegam por e-mail ao operador; o site não guarda o conteúdo delas.</p>
+<p>Dúvidas, pedidos de remoção de comentário ou de dados: <!--email_off--><a href="mailto:wilsonluzdev@gmail.com">wilsonluzdev@gmail.com</a><!--/email_off-->. Mensagens enviadas pelo formulário de contato chegam por e-mail ao operador; o site não guarda o conteúdo delas.</p>
 <h2>Seus direitos (LGPD)</h2>
 <ul><li><strong>Acesso e portabilidade:</strong> em "Minha conta" você baixa todos os seus dados em JSON.</li>
 <li><strong>Exclusão:</strong> em "Minha conta" você apaga a conta e todo o histórico imediatamente e de forma definitiva.</li>
@@ -419,7 +429,7 @@ def page_about_me(ctx, error="", ok=False, values=None, can_mail=False):
             '<strong>independente e gratuita</strong>, que lê as vagas direto da fonte oficial das empresas e mostra só o que está realmente publicado.</p>'
             '<p>O projeto é um trabalho contínuo, feito por uma pessoa só. Sugestões, correções e empresas que faltam são muito bem-vindas. '
             'Se você quer conversar sobre projetos ou oportunidades, fale comigo.</p>'
-            f'<p><strong>Contato:</strong> <a href="mailto:{OWNER_EMAIL}">{OWNER_EMAIL}</a> · '
+            f'<p><strong>Contato:</strong> {EMAIL_LINK} · '
             '<a href="https://github.com/wilsonsantaluz/JobFinder" rel="noopener noreferrer" target="_blank">Código-fonte no GitHub</a></p>'
             f'{"<h2>Enviar uma mensagem</h2>" + status + form_html if form_html else ""}</article>')
     extra = {"_csp": TURNSTILE_CSP} if (ctx.sitekey and form_html) else {}
@@ -430,7 +440,7 @@ def page_static(title, content, ctx):
     return 200, "text/html; charset=utf-8", shell(title, '<article class="prose">' + content + "</article>", ctx)
 
 def msg(text, kind="error"):
-    return f'<p class="msg {kind}">{esc(text)}</p>' if text else ""
+    return f'<!--email_off--><p class="msg {kind}">{esc(text)}</p><!--/email_off-->' if text else ""
 
 def field(name, label, kind="text", value="", extra=""):
     return f'<label>{esc(label)}<input type="{kind}" name="{name}" value="{esc(value)}" {extra}></label>'

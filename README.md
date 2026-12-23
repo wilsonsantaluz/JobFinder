@@ -133,7 +133,7 @@ HTML renderizado no servidor + **CSS puro** (`site.css`, tema claro/escuro autom
 
 ### Qualidade
 
-`unittest` (102 testes, execução em ~10 s; a maior parte é o hash scrypt dos testes de conta), com cliente HTTP falso para simular APIs, redes lentas, 404/429/5xx, páginas vazias e HTML malicioso. Os testes rodam **durante o `docker build`**: imagem que não passa nos testes não é gerada.
+`unittest` (103 testes, execução em ~10 s; a maior parte é o hash scrypt dos testes de conta), com cliente HTTP falso para simular APIs, redes lentas, 404/429/5xx, páginas vazias e HTML malicioso. Os testes rodam **durante o `docker build`**: imagem que não passa nos testes não é gerada.
 
 ---
 
@@ -157,7 +157,7 @@ ats_seeds.json        Boards de ATS verificados
 companies.json        Catálogo inicial do coletor legado
 
 tools/probe_seeds.py  Sonda slugs conhecidos nos ATS e gera ats_seeds.json
-tests/                102 testes unitários e de integração
+tests/                103 testes unitários e de integração
 
 Dockerfile            Imagem única (testes no build)
 docker-compose.yml    catalog · dashboard · site · auth(Caddy) · cloudflared · runner
@@ -447,7 +447,7 @@ Modelos sem segredos em `deploy/edge/`. O túnel é criado com `cloudflared tunn
 
 `.github/workflows/deploy.yml` roda **somente em push na `main`** (nunca em pull request), no runner `[self-hosted, jobfinder]`:
 
-1. `docker compose build` — executa os 102 testes dentro do build;
+1. `docker compose build` — executa os 103 testes dentro do build;
 2. `docker compose up -d catalog dashboard site` — recria só o que mudou, **preservando o volume do SQLite**;
 3. Health check de painel e site; falha com logs se não responderem.
 

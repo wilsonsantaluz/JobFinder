@@ -78,6 +78,16 @@ class ExtrasTests(unittest.TestCase):
         self.assertEqual(len(self.sent), 2)
         self.assertEqual(Browser(self.base).request("POST", "/contato", {"name": "a"})[0], 403)   # sem CSRF
 
+    def test_css_is_versioned_and_email_not_obfuscated(self):
+        b = Browser(self.base)
+        page = b.request("GET", "/sobre-mim")[2]
+        self.assertIn(f'/site.css?v={jfsite.CSS_VERSION}"', page)
+        self.assertEqual(b.request("GET", f"/site.css?v={jfsite.CSS_VERSION}")[0], 200)
+        self.assertIn("<!--email_off-->", page)                    # Cloudflare não deve trocar o e-mail por "[email protected]"
+        self.assertIn("<!--email_off-->", b.request("GET", "/privacidade")[2])
+        st, _, body = Browser(self.base).request("GET", "/cadastro")
+        self.assertEqual(st, 200)
+
     def test_robots_and_sitemap(self):
         b = Browser(self.base)
         robots = b.request("GET", "/robots.txt")[2]
