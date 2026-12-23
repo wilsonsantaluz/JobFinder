@@ -84,3 +84,10 @@ details{margin-top:12px}summary{cursor:pointer;color:var(--muted);font-weight:60
 .comments .form{margin-top:16px}
 .small{font-size:13px}
 details>summary{cursor:pointer;font-weight:600;margin:10px 0}
+
+.about .who{display:flex;align-items:center;gap:20px;flex-wrap:wrap;margin-bottom:12px}
+.about .who h1{margin:0}
+.avatar{border-radius:50%;object-fit:cover;width:160px;height:160px;border:3px solid var(--line)}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.msg.ok{background:#e3f6e8;color:#14532d}
+@media(prefers-color-scheme:dark){.msg.ok{background:#12301c;color:#b7f0c8}}

@@ -5,10 +5,10 @@
 	admin off
 }
 
-# Site público de busca. Para abrir ao público, remova o bloco basic_auth.
+# Site público de busca (aberto). O próprio site limita requisições por IP e conexões simultâneas.
 http://jobfinder.wrluz.com:8080 {
-	basic_auth {
-		wilson {{HASH}}
+	request_body {
+		max_size 16KB
 	}
 	reverse_proxy site:18770
 }

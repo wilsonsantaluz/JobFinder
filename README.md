@@ -111,7 +111,7 @@ HTML renderizado no servidor + **CSS puro** (`site.css`, tema claro/escuro autom
 
 ### Qualidade
 
-`unittest` (93 testes, execução em ~10 s; a maior parte é o hash scrypt dos testes de conta), com cliente HTTP falso para simular APIs, redes lentas, 404/429/5xx, páginas vazias e HTML malicioso. Os testes rodam **durante o `docker build`**: imagem que não passa nos testes não é gerada.
+`unittest` (100 testes, execução em ~10 s; a maior parte é o hash scrypt dos testes de conta), com cliente HTTP falso para simular APIs, redes lentas, 404/429/5xx, páginas vazias e HTML malicioso. Os testes rodam **durante o `docker build`**: imagem que não passa nos testes não é gerada.
 
 ---
 
@@ -133,7 +133,7 @@ ats_seeds.json        57 boards de ATS verificados ao vivo
 companies.json        Catálogo inicial do coletor legado
 
 tools/probe_seeds.py  Sonda slugs conhecidos nos ATS e gera ats_seeds.json
-tests/                93 testes unitários e de integração
+tests/                100 testes unitários e de integração
 
 Dockerfile            Imagem única (testes no build)
 docker-compose.yml    catalog · dashboard · site · auth(Caddy) · cloudflared · runner
@@ -279,6 +279,12 @@ docker exec jobfinder-site python moderate.py --users-db /var/lib/jobfinder/user
 docker exec jobfinder-site python moderate.py --users-db /var/lib/jobfinder/users.sqlite3 ban|unban <e-mail>
 ```
 
+### Contato, página do autor e salvaguardas de carga
+
+`/sobre-mim` apresenta o autor e tem um formulário que envia e-mail (SMTP com STARTTLS, `mailer.py`) para o operador. Remetente e destinatário são fixos; o visitante controla só o `Reply-To` validado e o texto, sem quebras de linha em cabeçalhos. Proteções: campo isca anti-robô, Turnstile quando configurado, 3 mensagens por hora por IP e 30 por dia no total. As credenciais ficam em `/edge/smtp.json` (`{"username","password","to"}`), no volume, fora do git; sem o arquivo o formulário some e só o e-mail é exibido.
+
+Para proteger a máquina hospedeira com o site público: limite de 120 requisições por minuto por IP; no máximo 48 conexões simultâneas (excedente recebe 503 imediato) e 15 s de timeout por socket; corpo de requisição limitado (8 KB no app, 16 KB no Caddy); páginas anônimas em cache de 30 s; container com 256 MB, 1 CPU, 256 processos, disco raiz somente leitura, sem capabilities e logs rotacionados (3 × 10 MB). `robots.txt` e `sitemap.xml` orientam buscadores e bloqueiam `/ir/`, `/api/` e as páginas de conta.
+
 ### Cloudflare Turnstile (anti-robô no cadastro)
 
 O widget aparece apenas em `/cadastro`, com uma exceção de CSP restrita a essa página (o resto do site continua sem JavaScript); o token é validado no servidor em `challenges.cloudflare.com/turnstile/v0/siteverify`, e falha de rede reprova (fail-closed). As chaves ficam em `/edge/turnstile.json` (`{"sitekey": "...", "secret": "..."}`) no volume `jobfinder-edge`, fora do git; sem o arquivo o Turnstile fica desligado. Para trocar as chaves: grave o arquivo e `docker restart jobfinder-site`.
@@ -363,7 +369,7 @@ Modelos sem segredos em `deploy/edge/`. O túnel é criado com `cloudflared tunn
 
 `.github/workflows/deploy.yml` roda **somente em push na `main`** (nunca em pull request), no runner `[self-hosted, jobfinder]`:
 
-1. `docker compose build` — executa os 93 testes dentro do build;
+1. `docker compose build` — executa os 100 testes dentro do build;
 2. `docker compose up -d catalog dashboard site` — recria só o que mudou, **preservando o volume do SQLite**;
 3. Health check de painel e site; falha com logs se não responderem.
 
