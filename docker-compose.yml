@@ -17,16 +17,25 @@ services:
     volumes: ["jobfinder-data:/var/lib/jobfinder"]
     ports: ["127.0.0.1:18765:18766"]
     mem_limit: 256m
+  auth:
+    # Proxy com senha (basic auth) na frente do dashboard; config no volume jobfinder-edge.
+    image: caddy:2-alpine
+    profiles: ["tunnel"]
+    container_name: jobfinder-auth
+    restart: unless-stopped
+    command: ["caddy","run","--config","/edge/Caddyfile"]
+    volumes: ["jobfinder-edge:/edge:ro"]
+    depends_on: [dashboard]
   cloudflared:
-    # Túnel Cloudflare. Ativar com: docker compose --profile tunnel up -d
-    # Token em .env (TUNNEL_TOKEN=...), fora do git. Proteger o hostname com Cloudflare Access.
+    # Túnel Cloudflare (jobfinder.wrluz.com -> auth). Ativar: docker compose --profile tunnel up -d
     image: cloudflare/cloudflared:latest
     profiles: ["tunnel"]
     container_name: jobfinder-cloudflared
     restart: unless-stopped
-    command: ["tunnel","--no-autoupdate","run"]
-    environment:
-      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
-    depends_on: [dashboard]
+    command: ["tunnel","--no-autoupdate","--config","/edge/cloudflared.yml","run"]
+    volumes: ["jobfinder-edge:/edge:ro"]
+    depends_on: [auth]
 volumes:
   jobfinder-data:
+  jobfinder-edge:
+    external: true
