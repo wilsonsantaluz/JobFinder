@@ -1,12 +1,30 @@
 # JobFinder
 
-Mecanismo de busca de **vagas de tecnologia** (desenvolvimento, dados, IA, DevOps/SRE, segurança, QA, arquitetura e liderança técnica) que lê diretamente os canais oficiais de contratação das empresas, mantém o frescor das vagas e as expõe em um site público de busca.
+**Vagas de tecnologia, direto da fonte.**
 
-> Princípio central: **uma vaga só é "aberta" se a fonte oficial a listou na última leitura bem-sucedida.** Falha de rede, página dinâmica ou lista parcial nunca encerram nem confirmam nada por suposição.
+[![Acessar JobFinder](https://img.shields.io/badge/JobFinder-acessar%20site-5269D9?style=flat-square)](https://jobfinder.wrluz.com/)
+![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-WAL-003B57?style=flat-square&logo=sqlite&logoColor=white)
+![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white)
 
-- **Público-alvo:** profissionais de tecnologia que procuram vaga no dia a dia, sob qualquer título (programador, engenheiro de software, arquiteto de IA…).
-- **Stack em uma linha:** Python 3.12 (apenas biblioteca padrão) + SQLite + Docker Compose + Caddy + Cloudflare Tunnel + GitHub Actions com runner self-hosted.
-- **Dependências externas de runtime:** nenhuma. Nem `pip install`.
+[**Acessar o site**](https://jobfinder.wrluz.com/) · [Executar localmente](#executar-localmente) · [Contribuir](#como-contribuir) · [Reportar um problema](https://github.com/wilsonsantaluz/JobFinder/issues)
+
+## Por que o JobFinder?
+
+Procurar trabalho em tecnologia frequentemente exige repetir a mesma pesquisa em dezenas de portais, filtrar anúncios republicados e descobrir se uma oportunidade ainda está disponível. O JobFinder propõe outro caminho: **descobrir empresas, localizar seus canais de contratação e acompanhar as vagas na origem**.
+
+O catálogo é voltado a profissionais de tecnologia: desenvolvimento de software, dados, inteligência artificial, DevOps/SRE, segurança, QA, arquitetura e liderança técnica. A busca é pública, gratuita e não exige cadastro. Os números de oportunidades e empresas acompanhadas são atualizados na própria [página inicial](https://jobfinder.wrluz.com/).
+
+- Busca por cargo, tecnologia, empresa ou cidade; filtros por área, senioridade, modalidade, localização e período.
+- Encaminhamento ao anúncio oficial da empresa, sem intermediar candidaturas.
+- Datas de primeira observação e última verificação da vaga, inclusive quando a fonte não informa a publicação.
+- Descoberta contínua de novas empresas a partir de diretórios setoriais, sites institucionais e plataformas de recrutamento (ATS).
+- Histórico, marcação manual de candidaturas e comentários mediante conta opcional.
+- API JSON e feed Atom para integrações e experimentos.
+
+> **Princípio central:** a disponibilidade é uma observação da fonte, não uma promessa de contratação. Erros transitórios não devem ser interpretados como encerramento; vagas antigas deixam de aparecer na busca. Confirme sempre no canal oficial antes de se candidatar.
+
+O JobFinder é um projeto independente, em evolução, com código disponível neste repositório. A implementação privilegia simplicidade: Python 3.12, somente biblioteca padrão, SQLite, HTML/CSS renderizados no servidor, containers e automação de deploy. Não utiliza LLM para decidir se uma vaga existe ou para classificar os anúncios.
 
 ---
 
@@ -25,49 +43,53 @@ Mecanismo de busca de **vagas de tecnologia** (desenvolvimento, dados, IA, DevOp
 11. [Produção: containers, túnel e deploy contínuo](#produção-containers-túnel-e-deploy-contínuo)
 12. [Segurança e conformidade de coleta](#segurança-e-conformidade-de-coleta)
 13. [Limitações conhecidas e roteiro](#limitações-conhecidas-e-roteiro)
-14. [Histórico de versões](#histórico-de-versões)
+14. [Como contribuir](#como-contribuir)
+15. [Histórico de versões](#histórico-de-versões)
 
 ---
 
 ## Arquitetura
 
+O fluxo separa a expansão do catálogo de empregadores da atualização das vagas e da consulta pública.
+
 ```mermaid
 flowchart LR
-    subgraph Fontes públicas
-      D[Diretórios de empresas<br/>ABFintechs · ACATE · ASSESPRO-BA · ABRAMAN]
-      S[Sites das empresas<br/>páginas de carreira]
-      A[ATS: Greenhouse · Lever · Ashby<br/>SmartRecruiters · Workable · Recruitee · Gupy]
+    subgraph sources["Fontes oficiais e diretórios"]
+        D["Diretórios de empresas"]
+        S["Sites institucionais e páginas de carreira"]
+        A["ATS: APIs e páginas públicas"]
     end
-
-    subgraph Container catalog
-      Q[catalog_service<br/>fila SQLite com lease]
-      DISC[company_discovery<br/>descoberta de empresas e carreiras]
-      ATS[ats.py<br/>adaptadores · frescor · sondagem]
-      TAX[taxonomy.py<br/>classificação]
+    subgraph ingestion["Serviço de catálogo"]
+        Q["Fila persistente"]
+        DISC["Descoberta de empresas e carreiras"]
+        ATS["Adaptadores de ATS"]
+        TAX["Normalização e classificação"]
+        Q --> DISC --> ATS --> TAX
     end
-
-    DB[(SQLite WAL<br/>volume jobfinder-data)]
-
-    subgraph Leitura
-      SITE[publicsite.py<br/>site público e API]
-      DASH[dashboard.py<br/>painel interno]
+    DB[("SQLite — catálogo de vagas")]
+    USERS[("SQLite — contas e histórico")]
+    subgraph presentation["Serviços de consulta"]
+        SITE["Site público / API / Atom"]
+        DASH["Painel de operação"]
     end
-
-    D --> Q --> DISC --> DB
+    D --> Q
     S --> DISC
-    DISC -->|links de carreira| ATS
-    A --> ATS --> TAX --> DB
-    DB --> SITE & DASH
-
-    SITE & DASH --> CADDY[Caddy<br/>roteamento por host + senha]
-    CADDY --> CF[cloudflared<br/>Cloudflare Tunnel]
-    CF --> NET((Internet<br/>jobfinder.wrluz.com))
+    A --> ATS
+    DISC --> DB
+    TAX --> DB
+    DB -->|Somente leitura| SITE
+    DB -->|Somente leitura| DASH
+    USERS <-->|Leitura e gravação| SITE
+    SITE --> PROXY["Proxy reverso"]
+    DASH -->|Acesso restrito| PROXY
+    PROXY --> TUNNEL["Cloudflare Tunnel"]
+    TUNNEL --> WEB["Navegador"]
 ```
 
 Três ideias de projeto sustentam o resto:
 
 1. **Empresa primeiro, vaga depois.** Primeiro se descobre quem são os empregadores (diretórios setoriais), depois onde eles publicam vagas (página de carreira → ATS), e só então se coletam as vagas pela fonte oficial.
-2. **Um único gravador.** Apenas o container `catalog` escreve no SQLite. Site e painel abrem o banco em modo somente leitura (`mode=ro` + `PRAGMA query_only`).
+2. **Escrita isolada por responsabilidade.** Apenas `catalog` escreve no banco de vagas; site e painel consultam esse banco em modo somente leitura (`mode=ro` + `PRAGMA query_only`). O site pode gravar contas e histórico em um SQLite separado.
 3. **Determinismo.** Toda classificação é feita por regras e expressões regulares testadas. Não há IA decidindo se uma vaga existe, está aberta ou é de tecnologia.
 
 ---
@@ -97,7 +119,7 @@ Três ideias de projeto sustentam o resto:
 
 ### Front-end público
 
-HTML renderizado no servidor + **CSS puro** (`site.css`, tema claro/escuro automático via `prefers-color-scheme`). **Sem JavaScript**, sem cookies, sem rastreadores. Cabeçalhos de segurança em toda resposta (`Content-Security-Policy: default-src 'none'`, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer`). Saída 100% escapada.
+HTML renderizado no servidor + **CSS puro** (`site.css`, tema claro/escuro automático via `prefers-color-scheme`). Sem JavaScript na busca; o Turnstile opcional usa JavaScript no cadastro. Sem cookies para visitantes anônimos e sem rastreadores. Cabeçalhos de segurança em toda resposta (`Content-Security-Policy: default-src 'none'`, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer`). Saída 100% escapada.
 
 ### Infraestrutura
 
@@ -125,11 +147,12 @@ ats.py                Adaptadores de ATS, frescor/encerramento, sondagem automá
 taxonomy.py           Classificação determinística (tecnologia?, área, nível, modalidade, país, tags)
 publicsite.py         Site público: busca, filtros por estado/cidade, contas, histórico, API JSON, feed Atom
 accounts.py           Contas, apelido, comentários, denúncias, sessões, CSRF, recuperação, histórico (users.sqlite3)
+mailer.py             Envio opcional do formulário de contato por SMTP
 moderate.py           Moderação de comentários pelo operador (CLI via docker exec)
 site.css              Estilos do site público
 dashboard.py / .css   Painel interno de operação (somente leitura)
 discovery_sources.json  Diretórios setoriais e empresas iniciais
-ats_seeds.json        57 boards de ATS verificados ao vivo
+ats_seeds.json        Boards de ATS verificados
 companies.json        Catálogo inicial do coletor legado
 
 tools/probe_seeds.py  Sonda slugs conhecidos nos ATS e gera ats_seeds.json
@@ -175,14 +198,34 @@ Adicionar um ATS = uma função `fetch_<nome>(client, board)` que devolve vagas 
 
 ## Frescor das vagas
 
+A decisão de atualizar, reabrir ou encerrar uma vaga usa o resultado observado no board, e não uma estimativa baseada em sua idade.
+
+```mermaid
+flowchart TD
+    A["Board disponível para nova coleta"] --> B{"Leitura bem-sucedida?"}
+    B -->|Sim| C{"Listagem vazia com vagas abertas anteriores?"}
+    B -->|Não| F{"Board marcado como gone?"}
+    F -->|Não| R["Registrar erro e reagendar"]
+    F -->|Sim| X["Encerrar vagas do board e reagendar"]
+    C -->|Não| U["Normalizar, inserir, atualizar e reabrir vagas"]
+    C -->|Sim| E{"Atingiu três leituras vazias?"}
+    E -->|Não| W["Preservar registros e agendar nova leitura"]
+    E -->|Sim| X
+    U --> M["Encerrar ausentes na listagem válida"]
+    M --> N["Registrar verificação e agendar coleta"]
+    N --> V["Busca exibe apenas vagas abertas e recentes"]
+```
+
+O ciclo acima retrata o comportamento de `ats.scan_board`; falhas comuns não encerram vagas automaticamente. A disponibilidade real deve ser confirmada na origem.
+
 | Regra | Valor |
 |---|---|
 | Releitura de cada board | **6 h** (24 h se a listagem vier vazia) |
 | Vaga encerrada | Só quando a listagem foi lida **com sucesso** e a vaga não aparece mais |
 | Listagem vazia com vagas abertas | Exige **3 leituras seguidas** antes de encerrar (proteção contra resposta degradada) |
 | Falha de rede, timeout, HTTP 5xx, JSON inválido | **Nunca encerra**; marca o board como `error` e reagenda com backoff (até 24 h) |
-| HTTP 429/503 | Respeita `Retry-After` / espera mínima de 30 min |
-| Board com 404/410 | 1ª vez: erro; 2ª vez: `gone` (vagas encerradas, nova tentativa em 7 dias) |
+| HTTP 429/503 | Espera mínima de 30 min no ATS; a fila de descoberta também trata `Retry-After` |
+| Board com 404/410 | Erro inicial; `gone` quando o contador acumulado de falhas chega a dois (vagas encerradas, nova tentativa em 7 dias) |
 | Vaga que volta | Reaberta (`closed_at` limpo) |
 | Visibilidade no site | Só vagas **vistas nos últimos 3 dias** |
 | Selo **Nova** | Vaga surgida **depois** da 1ª leitura da empresa e há menos de 48 h (leituras iniciais não inflam o selo) |
@@ -206,8 +249,9 @@ SQLite único (`/var/lib/jobfinder/jobfinder.sqlite3` no container). Migração 
 | **`postings`** | **Vagas normalizadas**: empresa, título, local, país, modalidade, área, nível, tags, datas, status, texto de busca sem acento |
 | `ats_probes` | Controle da sondagem de boards por empresa |
 
-Banco **`users.sqlite3`** (somente o container `site` grava): `users`, `sessions` (hash do token), `visits` (histórico com cópia do título/empresa, para sobreviver a vagas removidas), `meta` (segredo CSRF), `comments` (comentários por vaga) e `reports` (denúncias).
 | `jobs`, `scans` | Histórico do coletor Greenhouse legado (v0.1) |
+
+Banco **`users.sqlite3`** (somente o container `site` grava): `users`, `sessions` (hash do token), `visits` (histórico com cópia do título/empresa, para sobreviver a vagas removidas), `meta` (segredo CSRF), `comments` (comentários por vaga) e `reports` (denúncias).
 
 `postings` é única por `(ats, board, ext_id)`. O arquivo `.sqlite3` **não é versionado**.
 
@@ -228,7 +272,7 @@ Banco **`users.sqlite3`** (somente o container `site` grava): `users`, `sessions
 
 ## Site público e API
 
-`publicsite.py` (porta `18770`). Somente leitura; métodos diferentes de GET/HEAD recebem `405`.
+`publicsite.py` (porta `18770`). O banco de vagas é somente leitura; rotas de conta, comentários e formulário de contato aceitam POST conforme a configuração.
 
 | Rota | Descrição |
 |---|---|
@@ -289,7 +333,7 @@ Para proteger a máquina hospedeira com o site público: limite de 120 requisiç
 
 O widget aparece apenas em `/cadastro`, com uma exceção de CSP restrita a essa página (o resto do site continua sem JavaScript); o token é validado no servidor em `challenges.cloudflare.com/turnstile/v0/siteverify`, e falha de rede reprova (fail-closed). As chaves ficam em `/edge/turnstile.json` (`{"sitekey": "...", "secret": "..."}`) no volume `jobfinder-edge`, fora do git; sem o arquivo o Turnstile fica desligado. Para trocar as chaves: grave o arquivo e `docker restart jobfinder-site`.
 
-Limitações assumidas: **o e-mail não é verificado** (o sistema não envia e-mails) e quem perder o código de recuperação perde a conta. Dados em `users.sqlite3`, **separado** do banco de vagas, gravado apenas pelo container `site`.
+Limitações assumidas: **o e-mail da conta não é verificado** e não há recuperação por e-mail (o SMTP opcional atende apenas ao formulário de contato). Quem perder o código de recuperação perde a conta. Dados em `users.sqlite3`, **separado** do banco de vagas, gravado apenas pelo container `site`.
 
 Proteções gerais: limite de **120 req/min por IP** (usa `CF-Connecting-IP` com `--trust-proxy`), resposta `429` com `Retry-After`, cache em memória de 30 s, consultas parametrizadas (nenhuma entrada vira SQL), `LIKE` com escape de `%` e `_`.
 
@@ -299,29 +343,61 @@ O **painel interno** (`dashboard.py`, porta `18765`) mostra operação: empresas
 
 ## Executar localmente
 
-Requisito: Python 3.11+.
+### Opção 1 — Python (sem dependências externas)
+
+Requisito: Python 3.11+ e Git. Não é necessário instalar pacotes com `pip`.
 
 ```bash
-# 1) Descoberta de empresas e vagas (contínuo; Ctrl+C para parar)
-python catalog_service.py run --boards 40 --probes 25
-python catalog_service.py run --once --visits 0     # um ciclo só, sem visitar sites
-python catalog_service.py status                    # resumo do banco
-python catalog_service.py export --output empresas.csv
+git clone https://github.com/wilsonsantaluz/JobFinder.git
+cd JobFinder
 
-# 2) Site público e painel (em outro terminal)
-python publicsite.py --db jobfinder.sqlite3 --port 18770   # http://127.0.0.1:18770
-python dashboard.py  --db jobfinder.sqlite3                # http://127.0.0.1:18765
+# Inicializar o catálogo e executar uma rodada de coleta
+python catalog_service.py init
+python catalog_service.py run --once --visits 0 --probes 0
 
-# 3) Gerar nova lista de boards verificados
-python tools/probe_seeds.py slugs.txt ats_seeds.json       # linhas: slug|Nome
+# Em outro terminal, iniciar a busca
+python publicsite.py --db jobfinder.sqlite3 --port 18770
 ```
 
-Com Docker (reproduz a produção, exceto túnel e runner):
+Abra [http://127.0.0.1:18770](http://127.0.0.1:18770). O banco começa vazio e cresce à medida que as fontes são coletadas; a primeira rodada pode demorar. Para manter a descoberta e as vagas atualizadas, execute continuamente:
 
 ```bash
+python catalog_service.py run --boards 40 --probes 25
+```
+
+Outros comandos úteis:
+
+```bash
+python catalog_service.py status
+python catalog_service.py export --output empresas.csv
+python dashboard.py --db jobfinder.sqlite3
+python tools/probe_seeds.py slugs.txt ats_seeds.json
+```
+
+O painel de desenvolvimento fica em [http://127.0.0.1:18765](http://127.0.0.1:18765) e não deve ser exposto publicamente. Para experimentar contas em HTTP local, use `python publicsite.py --users-db users.sqlite3 --insecure-cookies` (somente desenvolvimento).
+
+### Opção 2 — Docker Compose
+
+```bash
+docker volume create jobfinder-edge
 docker compose up -d --build catalog dashboard site
 docker compose exec catalog python catalog_service.py --db /var/lib/jobfinder/jobfinder.sqlite3 status
 ```
+
+O painel fica no loopback do host. Por padrão o site não publica porta no host, pois a produção utiliza proxy e túnel. Para testar a busca no navegador local, crie um arquivo `compose.local.yml` contendo:
+
+```yaml
+services:
+  site:
+    ports:
+      - "127.0.0.1:18770:18770"
+```
+
+```bash
+docker compose -f docker-compose.yml -f compose.local.yml up -d site
+```
+
+Abra [http://127.0.0.1:18770](http://127.0.0.1:18770). Não use essa configuração local como publicação direta na internet; contas com cookies seguros exigem HTTPS na configuração de produção.
 
 ---
 
@@ -360,7 +436,7 @@ Volumes: `jobfinder-data` (SQLite), `jobfinder-edge` (Caddyfile, config e creden
 
 | Hostname | Destino | Acesso |
 |---|---|---|
-| `jobfinder.wrluz.com` | `site` | Público (hoje com senha enquanto se valida; remover o bloco `basic_auth` abre ao público) |
+| `jobfinder.wrluz.com` | `site` | Público |
 | `jobfinder-admin.wrluz.com` | `dashboard` | Sempre com senha |
 
 Modelos sem segredos em `deploy/edge/`. O túnel é criado com `cloudflared tunnel login/create/route dns` (não exige Zero Trust).
@@ -375,7 +451,7 @@ Modelos sem segredos em `deploy/edge/`. O túnel é criado com `cloudflared tunn
 
 Os serviços de borda (`auth`, `cloudflared`) e o próprio runner não são recriados pelo deploy.
 
-> Atenção: o runner acessa o Docker do host (`docker.sock`). Quem puder alterar a `main` controla o Docker do servidor. Proteja a branch.
+> **Atenção ao self-hosting:** o runner acessa o Docker do host (`docker.sock`). Proteja a branch principal, restrinja quem pode mesclar alterações e não execute código ou workflows de contribuições não confiáveis nesse runner. Prefira um ambiente isolado para deployments, especialmente em repositórios públicos.
 
 ### Instalação alternativa sem Docker (Linux/systemd)
 
@@ -397,8 +473,8 @@ docker compose exec catalog python -c "import sqlite3;s=sqlite3.connect('/var/li
 - **robots.txt** respeitado em páginas HTML; APIs públicas documentadas são consultadas sem contornar nenhum controle. Nenhum CAPTCHA, login ou bloqueio é contornado.
 - **Rate limit por host** (1 req/s) e backoff em 429/503. User-Agent identificado (`JobFinder/0.2 (+https://jobfinder.wrluz.com …)`).
 - **SSRF**: só HTTPS na porta 443, sem IP literal, sem domínios locais, DNS validado como público a cada requisição, redirecionamento apenas dentro do mesmo domínio.
-- **Nenhuma candidatura é enviada** e nenhum dado pessoal é necessário.
-- Painel e site são somente leitura; o painel exige senha; segredos (credencial do túnel, hash de senha, token do runner) ficam em volumes Docker, nunca no repositório.
+- **Nenhuma candidatura é enviada**; consultar vagas não exige dados pessoais. A conta opcional possui banco próprio e controles específicos de privacidade.
+- Painel e site consultam o catálogo em modo somente leitura; o painel exige autenticação via proxy. Segredos de implantação ficam fora do repositório.
 - Domínios antes bloqueados (Gupy, Solides, BairesDev, Jobol) foram liberados por decisão do proprietário (2026-12-23); as mesmas regras de `robots.txt` e limite de acesso valem para todos.
 - Estar listada **não prova** que a empresa ainda contrata. O site informa a data da última verificação e orienta a confirmar na página oficial.
 
@@ -412,9 +488,33 @@ docker compose exec catalog python -c "import sqlite3;s=sqlite3.connect('/var/li
 | Outros ATS (Teamtailor, Pinpoint, BambooHR, Workday…) | Sem API pública simples; entram sob demanda via novo adaptador |
 | Sondagem de boards por nome de empresa | Lenta e conservadora; hoje a cobertura vem sobretudo das sementes e dos links de carreira |
 | Descrição completa da vaga | Guarda só um resumo (até 3.000 caracteres) quando a fonte entrega |
-| Verificação de e-mail e recuperação por e-mail | Não há envio de e-mail (exigiria SMTP/serviço externo); a recuperação usa código |
+| Verificação de e-mail e recuperação por e-mail | Não implementadas; a recuperação usa código |
 | Alertas por e-mail, favoritos, perfil profissional | Próxima etapa planejada |
-| Abertura do site ao público | Pronta; falta remover a senha do hostname público |
+| Cobertura de empresas e fontes | Em expansão; não representa a totalidade das vagas do mercado |
+
+---
+
+## Como contribuir
+
+Você não precisa conhecer toda a arquitetura para colaborar. Há tarefas de dados, Python, integração, documentação, acessibilidade e experiência de uso.
+
+| Interesse | Onde começar |
+|---|---|
+| Sugerir uma empresa ou diretório | [Abra uma issue](https://github.com/wilsonsantaluz/JobFinder/issues) com nome, site institucional e URL da página de carreiras, quando conhecida. |
+| Adicionar uma fonte de vagas | Consulte `discovery_sources.json`, `ats_seeds.json`, `company_discovery.py` e `ats.py`. |
+| Melhorar a classificação | Atualize `taxonomy.py` com exemplos reais e casos positivos e negativos em `tests/test_taxonomy.py`. |
+| Melhorar a busca e a interface | Consulte `publicsite.py`, `site.css` e os testes HTTP. |
+| Relatar dados incorretos | Inclua a URL original e o comportamento observado; não compartilhe dados pessoais. |
+
+Fluxo sugerido:
+
+1. Abra uma issue para discutir a alteração, principalmente novos coletores.
+2. Faça um fork e crie uma branch para trabalhar na sua contribuição.
+3. Preserve a coleta respeitosa, a rastreabilidade das fontes e o comportamento conservador em falhas.
+4. Execute `python -m unittest discover -s tests -v`.
+5. Envie um pull request com uma descrição objetiva, os testes relevantes e as limitações conhecidas.
+
+Evite adicionar dependências sem discutir a necessidade. Não envie credenciais, arquivos de bancos SQLite, registros de usuários nem dados pessoais em issues ou pull requests.
 
 ---
 
@@ -427,7 +527,7 @@ docker compose exec catalog python -c "import sqlite3;s=sqlite3.connect('/var/li
 | v0.3 | Serviço contínuo com fila, leases e adaptadores ACATE/ASSESPRO-BA |
 | v0.4 | Painel somente leitura, fonte ABRAMAN, instalação via systemd |
 | v0.5 | Busca pública de vagas de tecnologia: 7 ATS, taxonomia, frescor, site e API, containers, túnel Cloudflare e deploy contínuo |
-| **v0.7** | **Comentários por vaga** (apelido público, sem links, denúncia com ocultação automática, moderação por CLI) e **Cloudflare Turnstile** no cadastro |
-| **v0.6** | **Contas gratuitas e histórico de vagas, filtros por estado e cidade**, páginas de privacidade (LGPD), exportação e exclusão de dados |
+| v0.6 | Contas gratuitas e histórico de vagas, filtros por estado e cidade, páginas de privacidade, exportação e exclusão de dados |
+| v0.7 | Comentários por vaga, moderação por CLI e Cloudflare Turnstile no cadastro |
 
 Documentos de apoio: [deploy/README.md](deploy/README.md) (instalação systemd) e [CODEX_PROMPT.md](CODEX_PROMPT.md) (diretrizes históricas de evolução).
