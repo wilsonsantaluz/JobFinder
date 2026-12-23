@@ -8,3 +8,6 @@ private/
 discovery_report.json
 companies_export.csv
 .env
+
+# Optional visual smoke-test screenshots
+/visual-check/

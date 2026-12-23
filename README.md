@@ -7,7 +7,7 @@
 ![SQLite](https://img.shields.io/badge/SQLite-WAL-003B57?style=flat-square&logo=sqlite&logoColor=white)
 ![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white)
 
-[**Acessar o site**](https://jobfinder.wrluz.com/) · [Executar localmente](#executar-localmente) · [Contribuir](#como-contribuir) · [Reportar um problema](https://github.com/wilsonsantaluz/JobFinder/issues)
+[**Acessar o site**](https://jobfinder.wrluz.com/) · [Executar localmente](#executar-localmente) · [Design System](docs/DESIGN-SYSTEM.md) · [Contribuir](#como-contribuir) · [Reportar um problema](https://github.com/wilsonsantaluz/JobFinder/issues)
 
 ## Por que o JobFinder?
 

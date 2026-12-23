@@ -24,6 +24,7 @@ import mailer
 from mailer import one_line
 import taxonomy
 from ats import VISIBLE_WINDOW
+from site_ui import icon, company_mark, metric
 
 PAGE_SIZE = 25
 SORTS = {"recentes": "ORDER BY recency DESC, p.id DESC", "empresa": "ORDER BY p.company COLLATE NOCASE, recency DESC"}
@@ -31,6 +32,7 @@ PERIODS = {"1": 86400, "7": 7 * 86400, "30": 30 * 86400}
 CSS = Path(__file__).with_name("site.css")
 PUBLIC_URL = "https://jobfinder.wrluz.com"
 PHOTO = Path(__file__).with_name("assets") / "wilson.jpg"
+BRAND = Path(__file__).with_name("assets") / "brand.svg"
 OWNER_EMAIL = "wilsonluzdev@gmail.com"
 MAX_CONCURRENT = 48          # conexões simultâneas; o excedente recebe 503 imediato em vez de enfileirar threads
 IDLE_TIMEOUT = 15            # segundos por socket (barra conexões lentas)
@@ -65,7 +67,7 @@ CACHEABLE = ("/", "/empresas", "/sobre", "/privacidade", "/api/vagas", "/feed.xm
 def css_version():
     import hashlib
     try:
-        return hashlib.sha1(CSS.read_bytes()).hexdigest()[:10]
+        return hashlib.sha1(CSS.read_bytes() + BRAND.read_bytes()).hexdigest()[:10]
     except OSError:
         return "0"
 
@@ -197,14 +199,20 @@ def shell(title, body, ctx=None, desc="Vagas de tecnologia verificadas direto na
         auth = '<a href="/entrar">Entrar</a><a class="btn-small" href="/cadastro">Criar conta</a>'
     else:
         auth = ""
+    brand = '<img class="logo" src="/brand.svg?v=' + CSS_VERSION + '" width="38" height="38" alt="">'
     return ('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{esc(title)}</title><meta name="description" content="{esc(desc)}"><meta name="robots" content="index,follow">'
-            '<link rel="stylesheet" href="/site.css?v=' + CSS_VERSION + '"><link rel="alternate" type="application/atom+xml" href="/feed.xml" title="Novas vagas"></head><body>'
-            '<header class="top"><a class="brand" href="/"><span class="logo">JF</span>JobFinder</a>'
-            f'<nav><a href="/">Vagas</a><a href="/empresas">Empresas</a><a href="/sobre">Como funciona</a><a href="/sobre-mim">Sobre o autor</a>{auth}</nav></header>'
-            f'<main>{body}</main>'
-            '<footer>JobFinder reúne anúncios publicados nos canais oficiais das empresas. Sempre confirme a vaga na página da empresa antes de se candidatar. '
-            '<a href="/privacidade">Privacidade e termos</a> · <a href="/sobre-mim">Quem faz</a></footer></body></html>')
+            '<link rel="stylesheet" href="/site.css?v=' + CSS_VERSION + '"><link rel="icon" type="image/svg+xml" href="/brand.svg?v=' + CSS_VERSION + '">'
+            '<link rel="alternate" type="application/atom+xml" href="/feed.xml" title="Novas vagas"></head><body>'
+            '<a class="skip" href="#conteudo">Pular para o conteúdo</a><header class="top"><div class="top-inner">'
+            f'<a class="brand" href="/">{brand}<span>JobFinder<span class="brand-dot">.</span></span></a>'
+            '<nav class="primary-nav" aria-label="Navegação principal"><a href="/">Vagas</a><a href="/empresas">Empresas</a><a href="/sobre">Como funciona</a><a href="/sobre-mim">Sobre o autor</a></nav>'
+            f'<div class="auth">{auth}</div></div></header>'
+            f'<main id="conteudo">{body}</main>'
+            '<footer><div class="foot-brand"><a class="brand" href="/">' + brand + '<span>JobFinder<span class="brand-dot">.</span></span></a>'
+            '<p>Vagas de tecnologia, direto da fonte. Confirme sempre a oportunidade no canal oficial.</p></div>'
+            '<nav aria-label="Rodapé"><a href="/privacidade">Privacidade e termos</a><a href="/sobre-mim">Quem faz</a>'
+            '<a href="https://github.com/wilsonsantaluz/JobFinder" rel="noopener noreferrer">GitHub</a></nav></footer></body></html>')
 
 def qs(f, **over):
     data = {**f, **over}
@@ -216,7 +224,7 @@ def options(f, key, labels, counts, all_label, title):
         n = counts.get(value, 0)
         if n or f[key] == value:
             opts += f'<option value="{esc(value)}"{" selected" if f[key] == value else ""}>{esc(label)} ({n})</option>'
-    return f'<label>{esc(title)}<select name="{key}">{opts}</select></label>'
+    return f'<label>{esc(title)}<select form="job-search" name="{key}">{opts}</select></label>'
 
 def form(f, fc):
     country = '<option value="">Qualquer lugar</option>' + "".join(
@@ -227,17 +235,25 @@ def form(f, fc):
     uf_labels = {uf: f"{uf} — {name}" for uf, name in taxonomy.BR_STATES.items()}
     cities = '<option value="">' + ("Todas as cidades" if fc["cidades"] else "Escolha um estado e busque") + "</option>" + "".join(
         f'<option value="{esc(key)}"{" selected" if taxonomy.norm(f["cidade"]) == key else ""}>{esc(name)} ({n})</option>' for key, name, n in fc["cidades"])
-    return ('<form class="search" method="get" action="/"><div class="bar"><input type="search" name="q" value="' + esc(f["q"]) +
-            '" placeholder="Cargo, tecnologia, empresa ou cidade — ex.: python sênior, arquiteto de IA, dados" aria-label="Buscar vagas" autofocus><button>Buscar</button></div>'
-            '<div class="grid">' + options(f, "familia", taxonomy.FAMILY_LABELS, fc["familia"], "Todas as áreas", "Área") +
-            options(f, "nivel", taxonomy.SENIORITY_LABELS, fc["nivel"], "Todos os níveis", "Nível") +
-            options(f, "modo", taxonomy.REMOTE_LABELS, fc["modo"], "Todas as modalidades", "Modalidade") +
-            f'<label>Local<select name="pais">{country}</select></label>' +
-            options(f, "uf", uf_labels, fc["uf"], "Todos os estados", "Estado") +
-            f'<label>Cidade<select name="cidade">{cities}</select></label>'
-            f'<label>Publicada<select name="periodo">{periods}</select></label>'
-            f'<label>Ordenar<select name="ordem"><option value="recentes">Mais recentes</option><option value="empresa"{" selected" if f["ordem"] == "empresa" else ""}>Empresa (A–Z)</option></select></label>'
-            '</div>' + (f'<input type="hidden" name="empresa" value="{esc(f["empresa"])}">' if f["empresa"] else "") + '</form>')
+    fields = (options(f, "familia", taxonomy.FAMILY_LABELS, fc["familia"], "Todas as áreas", "Área de atuação") +
+              options(f, "nivel", taxonomy.SENIORITY_LABELS, fc["nivel"], "Todos os níveis", "Senioridade") +
+              options(f, "modo", taxonomy.REMOTE_LABELS, fc["modo"], "Todas as modalidades", "Modalidade") +
+              f'<label>Local<select form="job-search" name="pais">{country}</select></label>' +
+              options(f, "uf", uf_labels, fc["uf"], "Todos os estados", "Estado") +
+              f'<label>Cidade<select form="job-search" name="cidade">{cities}</select></label>' +
+              f'<label>Publicada<select form="job-search" name="periodo">{periods}</select></label>')
+    hidden = f'<input type="hidden" name="empresa" value="{esc(f["empresa"])}">' if f["empresa"] else ""
+    searchbar = (f'<form class="search hero-search" id="job-search" method="get" action="/"><div class="bar">'
+                 f'{icon("search")}<input type="search" name="q" value="{esc(f["q"])}" '
+                 'placeholder="Cargo, tecnologia, empresa ou cidade" aria-label="Buscar vagas">'
+                 '<button>Buscar vagas</button></div>' + hidden + '</form>')
+    sidebar = (f'<details class="filters" open><summary>{icon("filter")}<span>Filtros</span></summary>'
+               f'<div class="filter-fields">{fields}<p class="small co">Para ver as cidades de um estado, selecione o estado e aplique.</p>'
+               '<button form="job-search" class="filter-apply">Aplicar filtros</button><a class="clear" href="/">Limpar filtros</a></div></details>')
+    ordering = ('<label class="sort">Ordenar por <select form="job-search" name="ordem"><option value="recentes">Mais recentes</option>'
+                f'<option value="empresa"{" selected" if f["ordem"] == "empresa" else ""}>Empresa (A–Z)</option></select></label>'
+                '<button form="job-search" class="ghost sort-apply">Aplicar</button>')
+    return searchbar, sidebar, ordering
 
 def place(row):
     if row["city"]:
@@ -262,10 +278,10 @@ def card(row, now, seen=None, ncom=None):
     when = f"Publicada {day(row['posted_at'])}" if row["posted_at"] else f"Vista pela 1ª vez {ago(row['first_seen'], now)}"
     visited = '<span class="badge-seen">Você já viu</span>' if seen and row["id"] in seen else ""
     talk = f'<span class="badge-seen">{ncom[row["id"]]} 💬</span>' if ncom and ncom.get(row["id"]) else ""
-    return (f'<article class="job"><div class="main"><h2><a href="/vaga/{row["id"]}">{esc(row["title"])}</a>{new}{visited}{talk}</h2>'
+    return (f'<article class="job">{company_mark(row["company"])}<div class="main"><h2><a href="/vaga/{row["id"]}">{esc(row["title"])}</a>{new}{visited}{talk}</h2>'
             f'<p class="co"><a href="/?{esc(urlencode({"empresa": row["company"]}))}">{esc(row["company"])}</a>'
             f'<span> · {esc(place(row))}</span></p><div class="chips">{chips(row)}</div></div>'
-            f'<div class="side"><span>{esc(when)}</span><span class="fresh">Verificada {esc(ago(row["last_seen"], now))}</span></div></article>')
+            f'<div class="side"><span>{esc(when)}</span><span class="fresh">{icon("check")} Verificada {esc(ago(row["last_seen"], now))}</span><a class="job-link" href="/vaga/{row["id"]}">Ver oportunidade {icon("arrow")}</a></div></article>')
 
 def pager(f, page, total, base="/"):
     pages = max(1, -(-total // PAGE_SIZE))
@@ -290,12 +306,26 @@ def page_home(db, q, now, ctx):
     rows, total = search(db, f, page, now)
     seen = ctx.accounts.seen_ids(ctx.user["id"], [r["id"] for r in rows]) if ctx.on and ctx.user else set()
     ncom = ctx.accounts.comment_counts([r["id"] for r in rows]) if ctx.on and rows else {}
-    stats = (f'<p class="stats"><strong>{fc["total"]}</strong> vagas abertas em <strong>{fc["companies"]}</strong> empresas · '
-             f'<strong>{fc["new24"]}</strong> novas nas últimas 24 h · fontes verificadas {esc(ago(fc["last"], now))}</p>')
-    body = '<section class="hero"><h1>Vagas de tecnologia, direto da fonte</h1>' + stats + "</section>" + form(f, fc)
-    body += f'<p class="count">{total} resultado{"s" if total != 1 else ""}</p>'
-    body += "".join(card(r, now, seen, ncom) for r in rows) if rows else '<div class="empty">Nenhuma vaga com esses filtros. Tente menos termos ou outra área.</div>'
+    searchbar, sidebar, ordering = form(f, fc)
+    stats = '<div class="metrics">' + metric("briefcase", fc["total"], "vagas abertas") + metric("building", fc["companies"], "empresas") + metric("clock", fc["new24"], "novas nas últimas 24 h") + '</div>'
+    active = []
+    values = {"familia": taxonomy.FAMILY_LABELS, "nivel": taxonomy.SENIORITY_LABELS, "modo": taxonomy.REMOTE_LABELS,
+              "pais": {"br": "Brasil", "global": "Remoto global", "br_global": "Brasil + remoto global"},
+              "periodo": {"1": "24 horas", "7": "7 dias", "30": "30 dias"}}
+    for key, value in f.items():
+        if value and key not in ("ordem", "q"):
+            label = values.get(key, {}).get(value, value)
+            active.append(f'<a class="active-filter" href="/?{esc(qs(f, **{key: ""}, **({"cidade": ""} if key == "uf" else {})))}" aria-label="Remover filtro {esc(label)}">{esc(label)} <span aria-hidden="true">×</span></a>')
+    active_html = '<div class="active-filters">' + "".join(active) + '</div>' if active else ""
+    body = ('<section class="hero"><div class="hero-inner"><h1>Encontre sua próxima <span>oportunidade.</span></h1>'
+            '<p class="hero-copy">Vagas de tecnologia, direto das fontes oficiais das empresas.</p>' + searchbar +
+            stats + f'<p class="fresh hero-fresh">{icon("check")} Fontes verificadas {esc(ago(fc["last"], now))}</p></div></section>'
+            '<div class="explore"><aside class="sidebar">' + sidebar + '</aside><section class="results" aria-label="Resultados da busca">'
+            f'<div class="results-heading"><div><h2>Explore as vagas</h2><p class="count">{total} resultado{"s" if total != 1 else ""}</p></div>'
+            f'<div class="sorting">{ordering}</div></div>{active_html}')
+    body += "".join(card(r, now, seen, ncom) for r in rows) if rows else '<div class="empty">Nenhuma vaga com esses filtros. Tente menos termos ou outra área. <a href="/">Limpar busca</a></div>'
     body += pager(f, page, total) if total > PAGE_SIZE else ""
+    body += "</section></div>"
     return 200, "text/html; charset=utf-8", shell("JobFinder — Vagas de tecnologia", body, ctx)
 
 def post_form(action, csrf, inner, cls="form"):
@@ -354,9 +384,9 @@ def page_job(db, job_id, now, ctx, visit=None, error=""):
     notice = ('<p class="warn">Esta vaga não aparece mais na listagem oficial da empresa'
               + (f' (desde {day(row["closed_at"])})' if row["closed_at"] else "") + ". Provavelmente foi encerrada.</p>") if closed else ""
     desc = f'<section class="desc"><h2>Resumo do anúncio</h2><p>{esc(row["description"])}</p></section>' if row["description"] else ""
-    body = (f'<a class="back" href="/">← Voltar para as vagas</a><article class="detail"><h1>{esc(row["title"])}</h1>'
+    body = (f'<a class="back" href="/">← Voltar para as vagas</a><article class="detail"><div class="detail-heading">{company_mark(row["company"])}<div><h1>{esc(row["title"])}</h1>'
             f'<p class="co"><a href="/?{esc(urlencode({"empresa": row["company"]}))}">{esc(row["company"])}</a> · {esc(place(row))}</p>'
-            f'<div class="chips">{chips(row)}</div>{notice}{apply}{job_user_box(row, ctx, visit)}{desc}'
+            f'<div class="chips">{chips(row)}</div></div></div>{notice}{apply}{job_user_box(row, ctx, visit)}{desc}'
             f'<dl class="meta"><dt>Publicada</dt><dd>{esc(day(row["posted_at"]) if row["posted_at"] else "não informado pela fonte")}</dd>'
             f'<dt>Vista pela 1ª vez</dt><dd>{esc(day(row["first_seen"]))}</dd><dt>Última verificação na fonte</dt><dd>{esc(ago(row["last_seen"], now))}</dd>'
             f'<dt>Fonte</dt><dd>{esc(row["ats"].title())}</dd></dl></article>{msg(error)}{comments_section(row, ctx)}')
@@ -367,10 +397,12 @@ def page_companies(db, q, now, ctx):
     rows = db.execute("""SELECT company,count(*) n,max(COALESCE(posted_at,first_seen)) latest FROM postings
         WHERE status='open' AND last_seen>=? AND (?='' OR lower(company) LIKE ?) GROUP BY company ORDER BY n DESC,company LIMIT 400""",
         (now - VISIBLE_WINDOW, term, "%" + term.replace("%", "").replace("_", "") + "%")).fetchall()
-    body = ('<h1>Empresas com vagas abertas</h1><form class="search" method="get" action="/empresas"><div class="bar">'
-            f'<input type="search" name="q" value="{esc(arg(q, "q"))}" placeholder="Filtrar empresas"><button>Filtrar</button></div></form><div class="companies">')
-    body += "".join(f'<a class="co-card" href="/?{esc(urlencode({"empresa": r["company"]}))}"><strong>{esc(r["company"])}</strong>'
-                    f'<span>{r["n"]} vaga{"s" if r["n"] != 1 else ""} · última {esc(ago(r["latest"], now))}</span></a>' for r in rows)
+    body = ('<section class="page-intro"><h1>Empresas com vagas abertas</h1><p>Explore os empregadores acompanhados pelo JobFinder e encontre suas oportunidades.</p></section><form class="search company-search" method="get" action="/empresas"><div class="bar">'
+            f'{icon("search")}<input type="search" name="q" value="{esc(arg(q, "q"))}" placeholder="Filtrar empresas" aria-label="Filtrar empresas"><button>Filtrar</button></div></form><div class="companies">')
+    body += "".join(f'<a class="co-card" href="/?{esc(urlencode({"empresa": r["company"]}))}">{company_mark(r["company"])}<strong>{esc(r["company"])}</strong>'
+                    f'<span>{r["n"]} vaga{"s" if r["n"] != 1 else ""} · última {esc(ago(r["latest"], now))}</span><span class="job-link">Explorar vagas {icon("arrow")}</span></a>' for r in rows)
+    if not rows:
+        body += '<div class="empty">Nenhuma empresa encontrada. <a href="/empresas">Limpar pesquisa</a></div>'
     return 200, "text/html; charset=utf-8", shell("Empresas — JobFinder", body + "</div>", ctx)
 
 ABOUT = """<h1>Como funciona</h1>
@@ -423,15 +455,16 @@ def page_about_me(ctx, error="", ok=False, values=None, can_mail=False):
         form_html = ""
     status = msg("Mensagem enviada! Responderei por e-mail assim que possível.", "ok") if ok else msg(error)
     body = ('<article class="prose about"><div class="who"><img src="/wilson.jpg" width="160" height="160" alt="Foto de Wilson Santa Luz" class="avatar">'
-            '<div><h1>Wilson Santa Luz</h1><p class="co">Desenvolvedor · criador do JobFinder</p></div></div>'
-            '<p>Criei o JobFinder para quem trabalha com tecnologia e está cansado de caçar vagas em dez sites diferentes. '
-            'Muita gente acaba pagando para agências que só revendem análise de currículo; aqui a proposta é outra: uma ferramenta '
-            '<strong>independente e gratuita</strong>, que lê as vagas direto da fonte oficial das empresas e mostra só o que está realmente publicado.</p>'
-            '<p>O projeto é um trabalho contínuo, feito por uma pessoa só. Sugestões, correções e empresas que faltam são muito bem-vindas. '
-            'Se você quer conversar sobre projetos ou oportunidades, fale comigo.</p>'
-            f'<p><strong>Contato:</strong> {EMAIL_LINK} · '
-            '<a href="https://github.com/wilsonsantaluz/JobFinder" rel="noopener noreferrer" target="_blank">Código-fonte no GitHub</a></p>'
-            f'{"<h2>Enviar uma mensagem</h2>" + status + form_html if form_html else ""}</article>')
+            '<div><p class="author-kicker">Criador do JobFinder</p><h1>Wilson Santa Luz</h1><p class="author-role">Senior Software Engineer · Full Stack · Arquitetura de Software</p>'
+            '<div class="author-links"><a class="cta" href="https://wrluz.com/" rel="noopener noreferrer">Portfólio profissional</a>'
+            '<a class="secondary-link" href="https://github.com/wilsonsantaluz" rel="noopener noreferrer">GitHub</a></div></div></div>'
+            '<section class="author-story"><h2>Engenharia de ponta a ponta</h2><p>Atuo no desenvolvimento e na modernização de sistemas, da arquitetura e dos dados à experiência do usuário. '
+            'O JobFinder nasceu de uma necessidade real: tornar a descoberta de vagas de tecnologia mais simples e transparente, acompanhando diretamente os canais oficiais das empresas.</p>'
+            '<div class="skills">' + "".join(f'<span class="chip">{skill}</span>' for skill in ("Python", "C# / .NET", "Java", "React", "Data Engineering", "Cloud", "CI/CD")) + '</div></section>'
+            '<section class="author-story"><h2>Um projeto em evolução</h2><p>O JobFinder é independente e gratuito. Sugestões, correções e novas empresas são bem-vindas. '
+            'Se quiser conversar sobre projetos, oportunidades ou contribuir com o código, entre em contato.</p>'
+            f'<p><strong>Contato:</strong> {EMAIL_LINK}</p><p><a href="https://github.com/wilsonsantaluz/JobFinder" rel="noopener noreferrer">Código-fonte do JobFinder {icon("external")}</a></p></section>'
+            f'{"<section class=contact><h2>Enviar uma mensagem</h2>" + status + form_html + "</section>" if form_html else ""}</article>')
     extra = {"_csp": TURNSTILE_CSP} if (ctx.sitekey and form_html) else {}
     return (400 if error else 200, "text/html; charset=utf-8",
             shell("Sobre o autor — JobFinder", body, ctx, desc="Quem faz o JobFinder, uma busca gratuita e independente de vagas de tecnologia."), extra)
@@ -507,7 +540,7 @@ def page_account(db, ctx, q, now, notice=""):
             flags.append(f"candidatura marcada em {day(r['applied_at'])}")
         detail = f"{r['views']}× visto" + ("; " + ", ".join(flags) if flags else "")
         title = f'<a href="/vaga/{r["posting_id"]}">{esc(r["title"])}</a>' if job else esc(r["title"])
-        items += (f'<article class="job"><div class="main"><h2>{title}</h2><p class="co">{esc(r["company"])}<span> · {esc(r["location"])}</span></p>'
+        items += (f'<article class="job">{company_mark(r["company"])}<div class="main"><h2>{title}</h2><p class="co">{esc(r["company"])}<span> · {esc(r["location"])}</span></p>'
                   f'<div class="chips">{status}</div></div><div class="side"><span>Visto {esc(ago(r["last_view"], now))}</span>'
                   f'<span>{esc(detail)}</span></div></article>')
     if not rows:
@@ -515,7 +548,7 @@ def page_account(db, ctx, q, now, notice=""):
     danger = post_form("/conta/excluir", ctx.csrf, field("password", "Confirme sua senha para excluir a conta", "password", "", 'required autocomplete="current-password"') +
                        '<button class="danger">Excluir minha conta e todo o histórico</button>')
     nick = post_form("/conta/apelido", ctx.csrf, field("nickname", "Apelido público (usado nos comentários)", "text", ctx.user.get("nickname", ""), 'required minlength="3" maxlength="24"') + '<button class="ghost">Salvar apelido</button>')
-    body = (f'<h1>Minha conta</h1><p class="co">{esc(ctx.user["email"])}</p>{msg(notice)}<details{"" if ctx.user.get("nickname") else " open"}><summary>Apelido: {esc(ctx.user.get("nickname") or "não definido")}</summary>{nick}</details>{tabs}{items}'
+    body = (f'<section class="page-intro account-intro"><h1>Minha conta</h1><p class="co">{esc(ctx.user["email"])}</p><div class="metrics">{metric("briefcase", counts["viewed"], "vagas vistas")}{metric("check", counts["applied"], "candidaturas marcadas")}</div></section>{msg(notice)}<details{"" if ctx.user.get("nickname") else " open"}><summary>Apelido: {esc(ctx.user.get("nickname") or "não definido")}</summary>{nick}</details>{tabs}{items}'
             + (pager({"aba": "candidaturas"} if only else {}, page, total, "/conta") if total > PAGE_SIZE else "")
             + '<section class="prose"><h2>Seus dados</h2><p><a href="/conta/exportar">Baixar meus dados (JSON)</a></p>'
             + f'<details><summary>Excluir conta</summary>{danger}</details></section>')
@@ -718,6 +751,8 @@ def handler(db_path, trust_proxy=False, per_minute=120, users_db=None, secure_co
                     return self.send(503, "application/json", b'{"status":"unavailable"}', head)
             if p.path == "/site.css":
                 return self.send(200, "text/css; charset=utf-8", CSS.read_bytes(), head, {"Cache-Control": "public, max-age=3600"})
+            if p.path == "/brand.svg":
+                return self.send(200, "image/svg+xml", BRAND.read_bytes(), head, {"Cache-Control": "public, max-age=3600"})
             if p.path == "/wilson.jpg" and PHOTO.exists():
                 return self.send(200, "image/jpeg", PHOTO.read_bytes(), head, {"Cache-Control": "public, max-age=86400"})
             if not limiter.allow(self.client_ip()):
