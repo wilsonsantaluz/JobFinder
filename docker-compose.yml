@@ -35,7 +35,20 @@ services:
     command: ["tunnel","--no-autoupdate","--config","/edge/cloudflared.yml","run"]
     volumes: ["jobfinder-edge:/edge:ro"]
     depends_on: [auth]
+  runner:
+    # Runner GitHub Actions self-hosted (rótulo jobfinder). Acessa o Docker do host via socket.
+    build: deploy/runner
+    image: jobfinder-runner:latest
+    profiles: ["ci"]
+    container_name: jobfinder-runner
+    restart: unless-stopped
+    environment:
+      REPO_URL: https://github.com/wilsonsantaluz/JobFinder
+    volumes:
+      - jobfinder-runner:/state
+      - /var/run/docker.sock:/var/run/docker.sock
 volumes:
   jobfinder-data:
   jobfinder-edge:
     external: true
+  jobfinder-runner:
