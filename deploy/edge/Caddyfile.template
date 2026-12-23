@@ -1,0 +1,26 @@
+# Modelo do Caddyfile gravado no volume jobfinder-edge (sem segredos; o hash da senha é gerado na hora).
+# Roteia por hostname; o túnel Cloudflare entrega todas as requisições a este proxy (porta 8080).
+{
+	auto_https off
+	admin off
+}
+
+# Site público de busca. Para abrir ao público, remova o bloco basic_auth.
+http://jobfinder.wrluz.com:8080 {
+	basic_auth {
+		wilson {{HASH}}
+	}
+	reverse_proxy site:18770
+}
+
+# Painel interno (nunca público).
+http://jobfinder-admin.wrluz.com:8080 {
+	basic_auth {
+		wilson {{HASH}}
+	}
+	reverse_proxy dashboard:18766
+}
+
+:8080 {
+	respond "Not found" 404
+}

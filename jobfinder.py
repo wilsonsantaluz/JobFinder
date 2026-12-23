@@ -15,8 +15,9 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from urllib.robotparser import RobotFileParser
 
-BLOCKED = ("gupy", "solides", "bairesdev", "jobol")
-USER_AGENT = "JobFinder/0.1 (personal job research)"
+# Domínios excluídos (vazio por decisão do proprietário em 2026-12-23; robots.txt e limites por host continuam valendo).
+BLOCKED = ()
+USER_AGENT = "JobFinder/0.2 (+https://jobfinder.wrluz.com; job search crawler)"
 CLOSED = (
     "esta vaga nao aceita mais candidaturas", "vaga encerrada",
     "nao estamos mais aceitando candidaturas", "no longer accepting applications",
@@ -43,6 +44,8 @@ class GuardedRedirect(HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 class Client:
+    max_bytes = 5_000_000
+
     def __init__(self, interval=1.0):
         self.opener = build_opener(GuardedRedirect())
         self.interval = interval
@@ -59,10 +62,10 @@ class Client:
         with self.opener.open(req, timeout=20) as response:
             check_url(response.url)
             try:
-                raw = response.read(5_000_001)
+                raw = response.read(self.max_bytes + 1)
             except IncompleteRead as exc:
                 raise OSError("Resposta truncada pelo servidor") from exc
-            if len(raw) > 5_000_000:
+            if len(raw) > self.max_bytes:
                 raise ValueError("Resposta excede limite de tamanho")
             return raw.decode("utf-8", errors="replace"), response.url
 

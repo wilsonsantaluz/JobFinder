@@ -17,6 +17,15 @@ services:
     volumes: ["jobfinder-data:/var/lib/jobfinder"]
     ports: ["127.0.0.1:18765:18766"]
     mem_limit: 256m
+  site:
+    # Site público de busca (somente leitura). Sem porta publicada: acessível só pela rede interna (proxy).
+    image: jobfinder:latest
+    container_name: jobfinder-site
+    restart: unless-stopped
+    depends_on: [catalog]
+    command: ["python","publicsite.py","--db","/var/lib/jobfinder/jobfinder.sqlite3","--host","0.0.0.0","--port","18770","--trust-proxy","--rate","120"]
+    volumes: ["jobfinder-data:/var/lib/jobfinder"]
+    mem_limit: 256m
   auth:
     # Proxy com senha (basic auth) na frente do dashboard; config no volume jobfinder-edge.
     image: caddy:2-alpine
@@ -25,7 +34,7 @@ services:
     restart: unless-stopped
     command: ["caddy","run","--config","/edge/Caddyfile"]
     volumes: ["jobfinder-edge:/edge:ro"]
-    depends_on: [dashboard]
+    depends_on: [dashboard, site]
   cloudflared:
     # Túnel Cloudflare (jobfinder.wrluz.com -> auth). Ativar: docker compose --profile tunnel up -d
     image: cloudflare/cloudflared:latest

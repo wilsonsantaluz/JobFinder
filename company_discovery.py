@@ -54,13 +54,18 @@ CREATE INDEX IF NOT EXISTS idx_native_jobs_run ON native_jobs(run_id,state);
 SOCIAL=("facebook.com","instagram.com","linkedin.com","youtube.com","twitter.com","x.com",
         "google.com","maps.google.com","whatsapp.com","wa.me","tiktok.com","github.com",
         "indeed.com","glassdoor.com","catho.com.br","infojobs.com.br","linktr.ee",
-        "jobs.lever.co","greenhouse.io","ashbyhq.com","quickin.io","workdayjobs.com")
+        "jobs.lever.co","greenhouse.io","ashbyhq.com","quickin.io","workdayjobs.com",
+        "gupy.io","recruitee.com","workable.com","smartrecruiters.com")
 CAREER = re.compile(r"trabalhe.conosco|venha.fazer.parte|carreiras?|oportunidades|area.do.candidato|"
                     r"talentos|careers?|join.us|jobs|work.with.us|vagas", re.I)
 MEMBER = re.compile(r"^(?:acessar o site d[eaou]s?\s+(.+?)|visit the\s+(.+?)\s+website)"
                     r"(?:\s*\([^)]*\))?$", re.I)
 ATS = {"job-boards.greenhouse.io","boards.greenhouse.io","jobs.lever.co","jobs.ashbyhq.com",
-       "jobs.quickin.io"}
+       "jobs.quickin.io","apply.workable.com","jobs.smartrecruiters.com","careers.smartrecruiters.com"}
+ATS_SUFFIX = (".recruitee.com", ".gupy.io")
+
+def is_ats_host(host):
+    return host in ATS or host.endswith(ATS_SUFFIX)
 
 def domain_key(host):
     host = host.lower().rstrip(".")
@@ -204,7 +209,22 @@ def adapter_for(url):
     path=urlsplit(url).path.strip("/").split("/")
     if host in ("boards.greenhouse.io","job-boards.greenhouse.io") and path and re.fullmatch(r"[A-Za-z0-9_-]+",path[0]):
         return "greenhouse",path[0]
-    if host in ATS:
+    first=path[0] if path and path[0] else None
+    slug=re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,80}")
+    if host=="jobs.lever.co" and first and slug.fullmatch(first):
+        return "lever",first
+    if host=="jobs.ashbyhq.com" and first and slug.fullmatch(first):
+        return "ashby",first
+    if host=="apply.workable.com" and first and slug.fullmatch(first):
+        return "workable",first
+    if host in ("jobs.smartrecruiters.com","careers.smartrecruiters.com") and first and slug.fullmatch(first):
+        return "smartrecruiters",first
+    for suffix,name in ((".recruitee.com","recruitee"),(".gupy.io","gupy")):
+        if host.endswith(suffix):
+            label=host[:-len(suffix)]
+            if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,60}",label) and label not in ("portal","www","careers","jobs","api"):
+                return name,label
+    if is_ats_host(host):
         return "unsupported_ats",None
     return "native",None
 
@@ -216,9 +236,9 @@ def career_links(markup,base,domain):
             host=safe_url(url)
         except ValueError:
             continue
-        if not (same_site(host,domain) or host in ATS):
+        if not (same_site(host,domain) or is_ats_host(host)):
             continue
-        if CAREER.search(norm(label+" "+urlsplit(url).path+" "+host)) or host in ATS or candidate(label, ""):
+        if CAREER.search(norm(label+" "+urlsplit(url).path+" "+host)) or is_ats_host(host) or candidate(label, ""):
             # Skip obvious content/social links and preserve query for sites using IDs.
             if urlsplit(url).path.lower().endswith((".pdf",".jpg",".png",".zip")):
                 continue

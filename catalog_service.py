@@ -7,6 +7,7 @@ import re
 import sqlite3
 import time
 import uuid
+import ats
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
@@ -52,7 +53,7 @@ def connect(path):
     db.row_factory=sqlite3.Row
     db.execute("PRAGMA journal_mode=WAL")
     db.execute("PRAGMA foreign_keys=ON")
-    db.executescript(SCHEMA+SCHEMA_KB+QUEUE_SCHEMA)
+    db.executescript(SCHEMA+SCHEMA_KB+QUEUE_SCHEMA+ats.SCHEMA_ATS)
     return db
 
 def enqueue(db,source,url,kind,label="",due=0):
@@ -359,7 +360,7 @@ def process(db,client,task,source,clock=time.time):
                     WHERE source=? AND state IN ('pending','retry')""",(due,task["source"]))
         return 0
 
-def cycle(db,client,config,task_limit,visit_limit,page_budget,revisit_hours):
+def cycle(db,client,config,task_limit,visit_limit,page_budget,revisit_hours,boards=0,probes=0,seeds=None,ats_client=None):
     sources=load_sources(config)
     added=initialize(db,config)
     now=time.time()
@@ -389,17 +390,25 @@ def cycle(db,client,config,task_limit,visit_limit,page_budget,revisit_hours):
         cutoff=(datetime.now(timezone.utc)-timedelta(hours=revisit_hours)).isoformat()
         result=run_discovery(db,client,{"seeds":[],"directories":[]},visit_limit,page_budget,due_before=cutoff)
         visited=result["visited"]
+    vagas=None
+    if boards or probes:
+        try:
+            vagas=ats.sync(db,ats_client or client,boards,probes,seeds)
+        except (sqlite3.Error,OSError,ValueError) as exc:
+            LOGGER.error("Sincronização de vagas falhou: %s",exc)
     with db:
         db.execute("UPDATE catalog_cycles SET finished_at=?,tasks_processed=?,new_companies=?,visited=? WHERE id=?",
                    (time.time(),processed,added,visited,cycle_id))
-    return {"cycle":cycle_id,"tasks_processed":processed,"new_companies":added,"visited":visited,**status(db)}
+    return {"cycle":cycle_id,"tasks_processed":processed,"new_companies":added,"visited":visited,"vagas":vagas,**status(db)}
 
 def status(db):
     return {"companies":db.execute("SELECT count(*) FROM companies").fetchone()[0],
             "leads":dict(db.execute("SELECT state,count(*) FROM company_leads GROUP BY state").fetchall()),
             "queue":dict(db.execute("SELECT state,count(*) FROM catalog_tasks GROUP BY state").fetchall()),
             "career_sources":db.execute("SELECT count(*) FROM career_sources").fetchone()[0],
-            "company_states":dict(db.execute("SELECT state,count(*) FROM companies GROUP BY state").fetchall())}
+            "company_states":dict(db.execute("SELECT state,count(*) FROM companies GROUP BY state").fetchall()),
+            "ats_boards":dict(db.execute("SELECT state,count(*) FROM ats_boards GROUP BY state").fetchall()),
+            "postings":dict(db.execute("SELECT status,count(*) FROM postings GROUP BY status").fetchall())}
 
 def export_csv(db,path):
     rows=db.execute("""SELECT c.domain,c.name,c.homepage,c.sector,c.state,c.discovered_at,c.last_checked,
@@ -428,6 +437,9 @@ def main():
     run.add_argument("--visits",type=int,default=30,help="0 apenas expande catálogo")
     run.add_argument("--page-budget",type=positive,default=6)
     run.add_argument("--revisit-hours",type=positive,default=48)
+    run.add_argument("--boards",type=int,default=40,help="boards de ATS relidos por rodada (0 desliga)")
+    run.add_argument("--probes",type=int,default=25,help="empresas sondadas por rodada para achar boards (0 desliga)")
+    run.add_argument("--seeds",default="ats_seeds.json")
     a=p.parse_args()
     if a.command=="run" and a.visits<0:
         p.error("--visits deve ser >= 0")
@@ -446,8 +458,11 @@ def main():
             print(json.dumps({"new_companies":initialize(db,config),**status(db)},ensure_ascii=False))
             return 0
         client=DiscoveryClient()
+        ats_client=DiscoveryClient(interval=1.0)
+        ats_client.max_bytes=25_000_000
+        seeds=str(Path(a.config).with_name(a.seeds)) if a.command=="run" else None
         while True:
-            result=cycle(db,client,config,a.tasks,a.visits,a.page_budget,a.revisit_hours)
+            result=cycle(db,client,config,a.tasks,a.visits,a.page_budget,a.revisit_hours,a.boards,a.probes,seeds,ats_client)
             LOGGER.info("%s",json.dumps(result,ensure_ascii=False))
             if a.once:
                 break

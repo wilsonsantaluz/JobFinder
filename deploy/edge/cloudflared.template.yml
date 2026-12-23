@@ -1,0 +1,8 @@
+tunnel: {{TUNNEL_ID}}
+credentials-file: /edge/cred.json
+ingress:
+  - hostname: jobfinder.wrluz.com
+    service: http://auth:8080
+  - hostname: jobfinder-admin.wrluz.com
+    service: http://auth:8080
+  - service: http_status:404

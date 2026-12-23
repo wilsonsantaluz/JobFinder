@@ -99,3 +99,29 @@ python dashboard.py
 O painel só aceita loopback. Em uma VPS use túnel SSH ou proxy com HTTPS e autenticação. Não exponha diretamente a porta. O instalador em [deploy/install.sh](deploy/install.sh) e o guia [deploy/README.md](deploy/README.md) auxiliam a instalação Linux com systemd sem modificar sites existentes.
 
 Foi acrescentado o adaptador ABRAMAN, voltado a empresas industriais, energia e manutenção, que exige o rótulo explícito “Site do associado” após o nome da empresa. ASSESPRO-AL e ABRALOG estão cadastradas para revisão (não coletadas até validar a estrutura). O adaptador foi testado com HTML sintético representativo, não homologado em coleta ao vivo.
+
+
+## v0.5 — busca pública de vagas de tecnologia
+
+Evolução de crawler de verificação para ferramenta de busca para profissionais de tecnologia (dev, dados, IA, DevOps/SRE, segurança, QA, arquitetura, liderança técnica).
+
+| Módulo | Função |
+|---|---|
+| `ats.py` | Adaptadores de APIs/páginas públicas: Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee e Gupy (página pública da empresa, `robots.txt` respeitado). Registra vagas em `postings`, com `first_seen`, `last_seen`, `posted_at`, `closed_at`. Descobre boards automaticamente a partir das páginas de carreira e por sondagem de slugs das empresas do catálogo (com verificação de identidade). |
+| `taxonomy.py` | Classificação determinística: é vaga de tecnologia?, área, senioridade, modalidade, país, tecnologias. Sem IA. |
+| `publicsite.py` + `site.css` | Site público somente leitura: busca sem acento, filtros, detalhe, empresas, feed Atom, API JSON, limite de requisições por IP. |
+| `ats_seeds.json` | 57 boards verificados ao vivo (gerados por `tools/probe_seeds.py`). |
+
+### Frescor
+
+- Cada board é relido a cada 6 h (24 h se vazio). Uma vaga só é encerrada quando a listagem oficial foi lida com sucesso e ela não aparece mais. Falhas de rede e HTTP 5xx nunca encerram. Listagem vazia exige 3 leituras seguidas. Board com 404 duas vezes é marcado `gone`.
+- O site só mostra vagas vistas nos últimos 3 dias. O selo "Nova" só vale para vagas surgidas depois da primeira leitura da empresa.
+- Gupy, Solides, BairesDev e Jobol deixaram de ser bloqueados por decisão do proprietário; limites por host e `robots.txt` continuam valendo.
+
+### Execução
+
+    python catalog_service.py run --boards 40 --probes 25      # descoberta + vagas, contínuo
+    python publicsite.py --db jobfinder.sqlite3 --port 18770   # site público
+    docker compose up -d catalog dashboard site                # produção (ver docker-compose.yml)
+
+Não implementado: Playwright para sites que dependem de JavaScript (exige imagem muito maior e mais memória; os ATS acima cobrem a maior parte das vagas por API) e contas de usuário (próxima etapa).

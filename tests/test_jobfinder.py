@@ -19,8 +19,10 @@ class JobFinderTests(unittest.TestCase):
     def test_script_content_not_visible(self):
         self.assertEqual(classify_application("<script>vaga encerrada</script>" + FORM)[0], "confirmed")
 
-    def test_forbidden_domains(self):
+    def test_formerly_blocked_domains_are_allowed_but_https_is_required(self):
         for url in ("https://vagas.solides.com.br/vaga/123", "https://empresa.gupy.io", "https://bairesdev.com", "https://jobol.com"):
+            self.assertTrue(check_url(url))
+        for url in ("http://empresa.gupy.io", "https://user:pw@empresa.gupy.io/"):
             with self.assertRaises(ValueError):
                 check_url(url)
 

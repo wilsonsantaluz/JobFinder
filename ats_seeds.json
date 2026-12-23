@@ -1,0 +1,290 @@
+{
+ "_note": "Boards verificados ao vivo em 2026-12-23 por tools/probe_seeds.py; slugs ambíguos revisados manualmente.",
+ "boards": [
+  {
+   "ats": "ashby",
+   "board": "nubank",
+   "company": "Nubank"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "quintoandar",
+   "company": "QuintoAndar"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "vtex",
+   "company": "VTEX"
+  },
+  {
+   "ats": "gupy",
+   "board": "creditas",
+   "company": "Creditas"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "stone",
+   "company": "Stone"
+  },
+  {
+   "ats": "gupy",
+   "board": "pagseguro",
+   "company": "PagSeguro"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "c6bank",
+   "company": "C6 Bank"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "inter",
+   "company": "Inter"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "btgpactual",
+   "company": "BTG Pactual"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "xpinc",
+   "company": "XP Inc"
+  },
+  {
+   "ats": "gupy",
+   "board": "zenvia",
+   "company": "Zenvia"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "ebanx",
+   "company": "EBANX"
+  },
+  {
+   "ats": "lever",
+   "board": "neon",
+   "company": "Neon"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "wildlifestudios",
+   "company": "Wildlife Studios"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "gympass",
+   "company": "Gympass"
+  },
+  {
+   "ats": "ashby",
+   "board": "thoughtworks",
+   "company": "Thoughtworks"
+  },
+  {
+   "ats": "lever",
+   "board": "ciandt",
+   "company": "CI&T"
+  },
+  {
+   "ats": "gupy",
+   "board": "stefanini",
+   "company": "Stefanini"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "gitlab",
+   "company": "GitLab"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "stripe",
+   "company": "Stripe"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "datadog",
+   "company": "Datadog"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "mongodb",
+   "company": "MongoDB"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "elastic",
+   "company": "Elastic"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "cloudflare",
+   "company": "Cloudflare"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "twilio",
+   "company": "Twilio"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "okta",
+   "company": "Okta"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "figma",
+   "company": "Figma"
+  },
+  {
+   "ats": "ashby",
+   "board": "notion",
+   "company": "Notion"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "vercel",
+   "company": "Vercel"
+  },
+  {
+   "ats": "ashby",
+   "board": "supabase",
+   "company": "Supabase"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "grafanalabs",
+   "company": "Grafana Labs"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "canonical",
+   "company": "Canonical"
+  },
+  {
+   "ats": "ashby",
+   "board": "sentry",
+   "company": "Sentry"
+  },
+  {
+   "ats": "lever",
+   "board": "toptal",
+   "company": "Toptal"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "turing",
+   "company": "Turing"
+  },
+  {
+   "ats": "smartrecruiters",
+   "board": "wise",
+   "company": "Wise"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "monzo",
+   "company": "Monzo"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "coinbase",
+   "company": "Coinbase"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "anthropic",
+   "company": "Anthropic"
+  },
+  {
+   "ats": "ashby",
+   "board": "cohere",
+   "company": "Cohere"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "scaleai",
+   "company": "Scale AI"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "databricks",
+   "company": "Databricks"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "airbnb",
+   "company": "Airbnb"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "dropbox",
+   "company": "Dropbox"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "reddit",
+   "company": "Reddit"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "discord",
+   "company": "Discord"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "duolingo",
+   "company": "Duolingo"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "gusto",
+   "company": "Gusto"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "brex",
+   "company": "Brex"
+  },
+  {
+   "ats": "ashby",
+   "board": "ramp",
+   "company": "Ramp"
+  },
+  {
+   "ats": "ashby",
+   "board": "plaid",
+   "company": "Plaid"
+  },
+  {
+   "ats": "ashby",
+   "board": "linear",
+   "company": "Linear"
+  },
+  {
+   "ats": "lever",
+   "board": "swile",
+   "company": "Swile"
+  },
+  {
+   "ats": "gupy",
+   "board": "dexco",
+   "company": "Dexco"
+  },
+  {
+   "ats": "gupy",
+   "board": "ambev",
+   "company": "Ambev"
+  },
+  {
+   "ats": "gupy",
+   "board": "sicredi",
+   "company": "Sicredi"
+  },
+  {
+   "ats": "greenhouse",
+   "board": "agibank",
+   "company": "Agibank"
+  }
+ ]
+}

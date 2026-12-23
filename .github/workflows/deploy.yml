@@ -14,11 +14,12 @@ jobs:
       - name: Build (os testes rodam dentro do Dockerfile)
         run: docker compose build
       - name: Subir containers (volume de dados preservado)
-        run: docker compose up -d catalog dashboard
-      - name: Health check
+        run: docker compose up -d catalog dashboard site
+      - name: Health check (painel e site público)
         run: |
+          check() { docker exec "$1" python -c "import urllib.request,sys;sys.exit(0 if b'ok' in urllib.request.urlopen('http://127.0.0.1:$2/health',timeout=3).read() else 1)"; }
           for i in $(seq 1 20); do
-            docker exec jobfinder-dashboard python -c "import urllib.request,sys;sys.exit(0 if b'ok' in urllib.request.urlopen('http://127.0.0.1:18765/health',timeout=3).read() else 1)" && exit 0
+            if check jobfinder-dashboard 18765 && check jobfinder-site 18770; then exit 0; fi
             sleep 3
           done
-          docker logs --tail 50 jobfinder-dashboard; exit 1
+          docker logs --tail 30 jobfinder-dashboard; docker logs --tail 30 jobfinder-site; exit 1

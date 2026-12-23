@@ -24,10 +24,10 @@ class Tests(unittest.TestCase):
     self.assertEqual(list(member_links('<a href="https://acme.com" aria-label="Visit the Acme website (opens in a new tab)">Site</a>',"https://directory.org")), [("Acme","https://acme.com/")])
 
  def test_official_career_links(self):
-    self.assertEqual(set(career_links(HOME,"https://acme.com.br/","acme.com.br")),{"https://acme.com.br/trabalhe-conosco","https://jobs.quickin.io/acme"})
+    self.assertEqual(set(career_links(HOME,"https://acme.com.br/","acme.com.br")),{"https://acme.com.br/trabalhe-conosco","https://jobs.quickin.io/acme","https://acme.gupy.io/"})
 
  def test_safe_urls(self):
-    for url in ("http://acme.com","https://127.0.0.1","https://localhost","https://gupy.io","https://acme.com:8080","https://test.local"):
+    for url in ("http://acme.com","https://127.0.0.1","https://localhost","https://acme.com:8080","https://test.local"):
         with self.assertRaises(ValueError):
             safe_url(url)
 

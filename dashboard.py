@@ -48,10 +48,10 @@ LABELS={
  "careers_found":"Carreiras encontradas","no_careers_seen":"Sem carreiras encontradas",
  "unreachable":"Inacessível","confirmed":"Formulário observado","uncertain":"Incerta","closed":"Encerrada",
  "not_listed":"Fora da listagem","needs_review":"Revisão necessária","site_found":"Site encontrado",
- "ok":"Sucesso","error":"Erro","visited":"Visitada","discovered":"Descoberta"
+ "ok":"Sucesso","error":"Erro","new":"Novo","active":"Ativo","empty":"Vazio","gone":"Removido","visited":"Visitada","discovered":"Descoberta"
 }
 def badge(value):
-    tone="good" if value in ("confirmed","careers_found","site_found","ok") else "warn" if value in ("retry","uncertain","needs_review","pending") else "bad" if value in ("error","closed","unreachable","not_listed") else "neutral"
+    tone="good" if value in ("confirmed","careers_found","site_found","ok","active") else "warn" if value in ("retry","uncertain","needs_review","pending") else "bad" if value in ("error","closed","unreachable","not_listed","gone") else "neutral"
     return '<span class="badge '+tone+'">'+esc(LABELS.get(value,value))+'</span>'
 
 def group(db,sql):
@@ -66,6 +66,8 @@ def metrics(db):
         "company_states":group(db,"SELECT state,count(*) FROM companies GROUP BY state"),
         "native_states":group(db,"SELECT state,count(*) FROM native_jobs GROUP BY state"),
         "board_states":group(db,"SELECT status,count(*) FROM jobs GROUP BY status"),
+        "postings":group(db,"SELECT status,count(*) FROM postings GROUP BY status"),
+        "ats_boards":group(db,"SELECT state,count(*) FROM ats_boards GROUP BY state"),
     }
 
 def table(headers,rows):
@@ -78,10 +80,10 @@ def title_section(title,body,subtitle=""):
 
 def overview(db):
     m=metrics(db)
-    cards=[("Empresas no catálogo",m["companies"],"Domínios identificados"),("Empresas visitadas",m["visited"],"Histórico de exploração"),("Fontes de carreira",m["career_sources"],"Links institucionais"),("Vagas registradas",m["native_jobs"]+m["board_jobs"],"Histórico, não vagas abertas")]
+    cards=[("Empresas no catálogo",m["companies"],"Domínios identificados"),("Empresas visitadas",m["visited"],"Histórico de exploração"),("Fontes de carreira",m["career_sources"],"Links institucionais"),("Vagas abertas (ATS)",m["postings"].get("open",0),"Lidas da listagem oficial"),("Boards de ATS",sum(m["ats_boards"].values()),"Fontes de vagas monitoradas")]
     result='<div class="metrics">'+''.join('<article class="metric"><span>'+esc(a)+'</span><strong>'+esc(b)+'</strong><small>'+esc(c)+'</small></article>' for a,b,c in cards)+'</div>'
     graph=""
-    for label, data in [("Cobertura de empresas",m["company_states"]),("Fila de descoberta",m["queue"]),("Perfis empresariais",m["leads"])]:
+    for label, data in [("Cobertura de empresas",m["company_states"]),("Fila de descoberta",m["queue"]),("Perfis empresariais",m["leads"]),("Boards de ATS",m["ats_boards"]),("Vagas (ATS)",m["postings"])]:
         total=sum(data.values())
         graph+='<article class="panel bars"><h2>'+esc(label)+'</h2>'
         if not total:
@@ -163,6 +165,13 @@ def jobs(db,q):
     body=filters("/jobs",q,("confirmed","uncertain","closed","not_listed"))+table(["Empresa / cargo","Local","Estado registrado","Verificação","Fonte"],[[esc(r["company"])+"<div class='sub'>"+link(r["url"],r["title"])+"</div>",esc(r["location"]),badge(r["state"])+"<div class='sub'>"+esc(r["evidence"])+"</div>",date(r["checked"]),esc(r["origin"])] for r in rows])
     return title_section("Vagas observadas",body+paging("/jobs",q,page,total),"Histórico: mesmo um formulário observado precisa ser revalidado antes de candidatar.")
 
+def boards(db,q):
+    base="SELECT * FROM ats_boards"
+    where,params=conditions(q,["company","board","ats"],"state")
+    rows,page,total=paginate(db,base,where,params," ORDER BY open_count DESC,company",q)
+    body=filters("/boards",q,("new","active","empty","error","gone"))+table(["Empresa / board","ATS","Estado","Abertas","Última leitura","Origem / erro"],[[esc(r["company"])+"<div class='sub'>"+esc(r["board"])+"</div>",esc(r["ats"]),badge(r["state"]),esc(r["open_count"]),date(r["last_ok"]),esc(r["source"])+("<div class='sub'>"+esc(r["last_error"])+"</div>" if r["last_error"] else "")] for r in rows])
+    return title_section("Boards de ATS",body+paging("/boards",q,page,total),"Fontes públicas de vagas lidas a cada 6 horas.")
+
 def queue(db,q):
     where,params=conditions(q,["source","url","kind"],"state")
     rows,page,total=paginate(db,"SELECT * FROM catalog_tasks",where,params," ORDER BY next_due,id",q)
@@ -170,8 +179,8 @@ def queue(db,q):
     return title_section("Fila de descoberta",body+paging("/queue",q,page,total),"Agendamento persistente e reintentos.")
 
 CSS=Path(__file__).with_name("dashboard.css")
-NAV=[("/","Visão geral"),("/companies","Empresas"),("/careers","Carreiras"),("/jobs","Vagas"),("/queue","Fila")]
-VIEWS={"/":overview,"/companies":companies,"/careers":careers,"/jobs":jobs,"/queue":queue}
+NAV=[("/","Visão geral"),("/companies","Empresas"),("/careers","Carreiras"),("/jobs","Vagas"),("/boards","Boards ATS"),("/queue","Fila")]
+VIEWS={"/":overview,"/companies":companies,"/careers":careers,"/jobs":jobs,"/boards":boards,"/queue":queue}
 def render(db,path,q):
     if path not in VIEWS:
         raise KeyError(path)
