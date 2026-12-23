@@ -52,3 +52,4 @@ volumes:
   jobfinder-edge:
     external: true
   jobfinder-runner:
+    name: jobfinder-runner
