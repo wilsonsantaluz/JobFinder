@@ -32,6 +32,27 @@
       "sector": "TI / Goiás",
       "adapter": "manual_review",
       "note": "Entidade institucional; catálogo associado ainda precisa de adaptador."
+    },
+    {
+      "name": "ABRAMAN",
+      "url": "https://abramanoficial.org.br/associados/empresas-associadas",
+      "sector": "Indústria / manutenção / energia",
+      "adapter": "heading_members",
+      "note": "Cartões com nome da empresa e link explícito Site do associado."
+    },
+    {
+      "name": "ASSESPRO-AL",
+      "url": "https://www.assespro-al.org.br/catalogo/empresas/",
+      "sector": "Software / Alagoas",
+      "adapter": "manual_review",
+      "note": "Catálogo paginado; validar HTML dos perfis antes de automatizar."
+    },
+    {
+      "name": "ABRALOG",
+      "url": "https://www.abralog.com.br/associado/login/",
+      "sector": "Logística",
+      "adapter": "manual_review",
+      "note": "Perfil institucional de exemplo; descobrir índice público oficial antes de automatizar."
     }
   ],
   "seeds": [

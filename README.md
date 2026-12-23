@@ -85,3 +85,17 @@ Os adaptadores foram testados com fixtures representativas, não com uma coleta 
 ### Executar em Linux
 
 Use o exemplo `deploy/jobfinder-catalog.service` com Python 3.11+ e um usuário sem privilégios. Ajuste os caminhos e permissões antes de instalar; não exponha o SQLite ou credenciais publicamente. O serviço foi projetado para um único worker por banco. Leases evitam perder tarefas após interrupção, mas o isolamento de rede do crawler exige egress restrito. Não contorna robots, CAPTCHA, bloqueios ou autenticação. Respeita Retry-After quando o servidor retorna 429/503 e aplica backoff. O serviço é entregue como código, não foi implantado nem iniciado em uma VPS.
+
+## v0.4 — Dashboard e implantação
+
+O painel local somente leitura mostra cobertura de empresas, fila, rodadas, fontes oficiais e histórico de vagas, com busca, estados e paginação. O banco é consultado diretamente em modo SQLite somente leitura; nenhum dado de candidatura é publicado e nenhum e-mail é enviado.
+
+```bash
+python catalog_service.py init
+python dashboard.py
+# Acesse http://127.0.0.1:18765
+```
+
+O painel só aceita loopback. Em uma VPS use túnel SSH ou proxy com HTTPS e autenticação. Não exponha diretamente a porta. O instalador em [deploy/install.sh](deploy/install.sh) e o guia [deploy/README.md](deploy/README.md) auxiliam a instalação Linux com systemd sem modificar sites existentes.
+
+Foi acrescentado o adaptador ABRAMAN, voltado a empresas industriais, energia e manutenção, que exige o rótulo explícito “Site do associado” após o nome da empresa. ASSESPRO-AL e ABRALOG estão cadastradas para revisão (não coletadas até validar a estrutura). O adaptador foi testado com HTML sintético representativo, não homologado em coleta ao vivo.

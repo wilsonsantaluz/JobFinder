@@ -29,3 +29,7 @@ Comece por company_discovery.py, discovery_sources.json e tests/test_discovery.p
 ## v0.3 — serviço contínuo
 
 Use catalog_service.py para ampliar o catálogo via fila SQLite com lease recuperável, reintento, paginação observada e registro de perfis sem domínio verificável. Mantenha as fontes institucionais separadas dos adaptadores de vagas. Próximos passos: validar HTML real de cada fonte, adicionar adaptadores de outros setores e regiões, incorporar importações de listas públicas licenciadas, deduplicação por aliases/identidade legal com evidência, Playwright autorizado e dashboard. Nunca inferir contratação a partir de associação empresarial.
+
+## v0.4 — painel e deploy
+
+Acompanhe dashboard.py (SQLite somente leitura, loopback), dashboard.css, deploy/install.sh e deploy/README.md. Não exponha o painel sem autenticação; na VPS existente preserve proxy, DNS, firewall, serviços e bancos. Verifique saúde e primeira rodada antes de declarar implantação concluída. ABRAMAN oferece nova descoberta industrial; ASSESPRO-AL e ABRALOG aguardam validação da estrutura. Evolução seguinte: adaptadores homologados em rede, análise de cobertura por setor/região, revisões das evidências e integração do crawler de vagas a uma fila própria com revalidação periódica.

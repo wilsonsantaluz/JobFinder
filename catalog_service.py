@@ -162,6 +162,46 @@ class TableParser(HTMLParser):
         elif tag=="table" and self.table is not None:
             self.tables.append(self.table); self.table=None
 
+class HeadingMemberParser(HTMLParser):
+    """Association cards: company heading followed by explicit member website link."""
+    def __init__(self,markup,base):
+        super().__init__(convert_charrefs=True)
+        self.base=base
+        self.heading=None
+        self.name=""
+        self.anchor=None
+        self.members=[]
+        self.feed(markup)
+    def handle_starttag(self,tag,attrs):
+        if tag in ("h1","h2","h3","h4","h5","h6"):
+            self.name=""
+            self.heading=[] if tag=="h4" else None
+        elif tag=="a" and self.name:
+            href=dict(attrs).get("href")
+            if href:
+                self.anchor=[href,dict(attrs).get("aria-label",""),[]]
+    def handle_data(self,data):
+        if self.heading is not None:
+            self.heading.append(data)
+        if self.anchor is not None:
+            self.anchor[2].append(data)
+    def handle_endtag(self,tag):
+        if tag=="h4" and self.heading is not None:
+            self.name=" ".join(" ".join(self.heading).split())
+            self.heading=None
+        elif tag=="a" and self.anchor is not None:
+            href,label,parts=self.anchor
+            self.anchor=None
+            label=norm(" ".join((label or " ".join(parts)).split()))
+            if label=="site do associado" and self.name:
+                url=candidate_site(href,self.base)
+                if url:
+                    self.members.append((self.name,url))
+                    self.name=""
+
+def heading_members(markup,base):
+    return HeadingMemberParser(markup,base).members
+
 def table_members(html,base):
     for table in TableParser(html).tables:
         if not table:
@@ -229,7 +269,7 @@ def upsert_lead(db,source,url,name,state,domain,now,reason):
 def load_sources(config):
     sources={}
     for item in config.get("directories",[]):
-        if item.get("adapter") in ("member_links","member_table","acate_profiles"):
+        if item.get("adapter") in ("member_links","member_table","acate_profiles","heading_members"):
             sources[item["name"]]=item
     return sources
 
@@ -266,6 +306,10 @@ def process(db,client,task,source,clock=time.time):
             members=list(table_members(html,base))
             if not members:
                 raise ValueError("Tabela de associados não localizada ou vazia")
+        elif kind=="heading_members":
+            members=heading_members(html,base)
+            if not members:
+                raise ValueError("Nenhum cartão com site de associado encontrado")
         elif kind=="acate_listing":
             profiles,pages=acate_links(html,base)
             if not profiles:

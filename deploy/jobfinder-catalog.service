@@ -9,6 +9,7 @@ User=jobfinder
 Group=jobfinder
 WorkingDirectory=/opt/jobfinder
 StateDirectory=jobfinder
+StateDirectoryMode=0750
 ExecStart=/usr/bin/python3 /opt/jobfinder/catalog_service.py --db /var/lib/jobfinder/jobfinder.sqlite3 --config /opt/jobfinder/discovery_sources.json run --tasks 20 --visits 30 --interval 900
 Restart=on-failure
 RestartSec=60

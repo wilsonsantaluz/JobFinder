@@ -1,0 +1,24 @@
+[Unit]
+Description=JobFinder read-only dashboard
+After=network.target jobfinder-catalog.service
+
+[Service]
+Type=simple
+User=jobfinder
+Group=jobfinder
+WorkingDirectory=/opt/jobfinder
+ExecStart=/usr/bin/python3 /opt/jobfinder/dashboard.py --db /var/lib/jobfinder/jobfinder.sqlite3
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
