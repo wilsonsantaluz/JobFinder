@@ -49,3 +49,15 @@ class TaxonomyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class PlaceTests(unittest.TestCase):
+    def test_parse_place(self):
+        cases = {"São Paulo, SP": ("São Paulo", "SP"), "Campinas, São Paulo, Brasil": ("Campinas", "SP"),
+                 "Remote - Brazil": ("", ""), "Curitiba or São Paulo": ("Curitiba", "PR"), "São Paulo": ("São Paulo", "SP"),
+                 "Porto Alegre / RS": ("Porto Alegre", "RS"), "Brazil (São Paulo - Hybrid)": ("São Paulo", "SP"),
+                 "Rio de Janeiro, Rio de Janeiro, Brazil": ("Rio de Janeiro", "RJ"), "Florianópolis, Santa Catarina": ("Florianópolis", "SC"),
+                 "Brasília, Distrito Federal": ("Brasília", "DF"), "Mairiporã/SP": ("Mairiporã", "SP"), "Cidade Pequena, MG": ("Cidade Pequena", "MG"),
+                 "Brazil": ("", "")}
+        for text, expected in cases.items():
+            self.assertEqual(t.parse_place(text, "BR"), expected, text)
+        self.assertEqual(t.parse_place("Austin, TX", "US"), ("", ""))

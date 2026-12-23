@@ -162,3 +162,45 @@ def tags(title, description=""):
         if re.search(rx, blob):
             found.append(tag)
     return ",".join(found)
+
+# ------------------------------------------------------------------ local (cidade / UF)
+BR_STATES = {
+    "AC": "Acre", "AL": "Alagoas", "AP": "Amapá", "AM": "Amazonas", "BA": "Bahia", "CE": "Ceará", "DF": "Distrito Federal",
+    "ES": "Espírito Santo", "GO": "Goiás", "MA": "Maranhão", "MT": "Mato Grosso", "MS": "Mato Grosso do Sul", "MG": "Minas Gerais",
+    "PA": "Pará", "PB": "Paraíba", "PR": "Paraná", "PE": "Pernambuco", "PI": "Piauí", "RJ": "Rio de Janeiro", "RN": "Rio Grande do Norte",
+    "RS": "Rio Grande do Sul", "RO": "Rondônia", "RR": "Roraima", "SC": "Santa Catarina", "SP": "São Paulo", "SE": "Sergipe", "TO": "Tocantins",
+}
+_STATE_BY_NAME = {norm(name): uf for uf, name in BR_STATES.items()}
+_STATE_BY_NAME["federal district"] = "DF"
+_CITY_UF = {
+    "sao paulo": "SP", "rio de janeiro": "RJ", "belo horizonte": "MG", "curitiba": "PR", "porto alegre": "RS", "florianopolis": "SC",
+    "brasilia": "DF", "recife": "PE", "salvador": "BA", "fortaleza": "CE", "goiania": "GO", "campinas": "SP", "manaus": "AM", "belem": "PA",
+    "vitoria": "ES", "joinville": "SC", "blumenau": "SC", "uberlandia": "MG", "ribeirao preto": "SP", "londrina": "PR", "maringa": "PR",
+    "osasco": "SP", "barueri": "SP", "santos": "SP", "niteroi": "RJ", "sao jose dos campos": "SP", "jundiai": "SP", "sorocaba": "SP",
+    "natal": "RN", "joao pessoa": "PB", "maceio": "AL", "teresina": "PI", "aracaju": "SE", "sao luis": "MA", "cuiaba": "MT",
+    "campo grande": "MS", "palmas": "TO", "santo andre": "SP", "sao bernardo do campo": "SP", "guarulhos": "SP", "contagem": "MG",
+}
+_NOT_CITY = re.compile(r"^(brasil|brazil|br|remote|remoto|hybrid|hibrido|on.?site|presencial|anywhere|latam|latin america|home ?office|"
+                       r"(remote|remoto|hybrid|hibrido)\b.*|worldwide|global|n/?a|-+)$")
+
+def parse_place(location, country=""):
+    """(cidade, UF) de um texto de localização brasileiro. Retorna ('','') quando não há evidência."""
+    if country != "BR" or not location:
+        return "", ""
+    text = re.split(r"\s+(?:or|ou)\s+", str(location), maxsplit=1)[0]     # "Curitiba or São Paulo": fica a 1ª opção
+    text = re.sub(r"[()]", ",", text)
+    parts = [p.strip(" .") for p in re.split(r"[,;|/]|\s[-–]\s", text) if p.strip(" .")]
+    uf, city = "", ""
+    for part in parts:
+        n = norm(part)
+        if len(n) == 2 and n.upper() in BR_STATES:
+            uf = uf or n.upper()
+        elif n in _STATE_BY_NAME and (city or n not in ("sao paulo", "rio de janeiro")):
+            uf = uf or _STATE_BY_NAME[n]      # "Campinas, São Paulo": o 2º "São Paulo" é o estado
+        elif _NOT_CITY.match(n):
+            continue
+        elif not city:
+            city = part
+    if city and not uf:
+        uf = _CITY_UF.get(norm(city), "")
+    return city[:80], uf

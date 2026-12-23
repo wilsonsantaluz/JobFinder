@@ -53,7 +53,8 @@ def connect(path):
     db.row_factory=sqlite3.Row
     db.execute("PRAGMA journal_mode=WAL")
     db.execute("PRAGMA foreign_keys=ON")
-    db.executescript(SCHEMA+SCHEMA_KB+QUEUE_SCHEMA+ats.SCHEMA_ATS)
+    db.executescript(SCHEMA+SCHEMA_KB+QUEUE_SCHEMA)
+    ats.ensure_schema(db)
     return db
 
 def enqueue(db,source,url,kind,label="",due=0):

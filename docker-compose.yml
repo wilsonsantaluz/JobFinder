@@ -23,7 +23,7 @@ services:
     container_name: jobfinder-site
     restart: unless-stopped
     depends_on: [catalog]
-    command: ["python","publicsite.py","--db","/var/lib/jobfinder/jobfinder.sqlite3","--host","0.0.0.0","--port","18770","--trust-proxy","--rate","120"]
+    command: ["python","publicsite.py","--db","/var/lib/jobfinder/jobfinder.sqlite3","--users-db","/var/lib/jobfinder/users.sqlite3","--host","0.0.0.0","--port","18770","--trust-proxy","--rate","120"]
     volumes: ["jobfinder-data:/var/lib/jobfinder"]
     mem_limit: 256m
   auth:

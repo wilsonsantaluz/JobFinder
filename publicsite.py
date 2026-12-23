@@ -1,7 +1,7 @@
-"""Site público de busca de vagas de tecnologia (somente leitura). Python stdlib.
+"""Site público de busca de vagas de tecnologia, com contas opcionais. Python stdlib.
 
-Escuta em 0.0.0.0 dentro do container; a exposição externa é decidida pelo proxy/túnel.
-Sem login, sem cookies, sem JavaScript. Limite de requisições por IP e cache curto.
+Vagas: banco jobfinder.sqlite3 aberto SOMENTE para leitura. Contas/histórico: users.sqlite3 (accounts.py),
+gravado apenas por este processo. Sem JavaScript; cookie de sessão só para quem cria conta.
 """
 import argparse
 import html
@@ -11,18 +11,21 @@ import time
 from collections import deque
 from contextlib import closing
 from datetime import datetime, timezone
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
+import accounts as acc
 import taxonomy
 from ats import VISIBLE_WINDOW
 
 PAGE_SIZE = 25
-SITE_NAME = "JobFinder"
 SORTS = {"recentes": "ORDER BY recency DESC, p.id DESC", "empresa": "ORDER BY p.company COLLATE NOCASE, recency DESC"}
 PERIODS = {"1": 86400, "7": 7 * 86400, "30": 30 * 86400}
 CSS = Path(__file__).with_name("site.css")
+COOKIE = "jf_session"
+CACHEABLE = ("/", "/empresas", "/sobre", "/privacidade", "/api/vagas", "/feed.xml")
 
 def esc(value):
     return html.escape(str(value if value is not None else ""), quote=True)
@@ -51,10 +54,30 @@ def readonly(path):
 def arg(q, key, default="", limit=120):
     return q.get(key, [default])[0][:limit].strip()
 
+def safe_next(value):
+    """Só caminhos internos (evita redirecionamento aberto)."""
+    value = value or ""
+    if value.startswith("/") and not value.startswith("//") and "\\" not in value and len(value) < 200 and value.isprintable():
+        return value
+    return "/"
+
+class Ctx:
+    """Contexto de uma requisição: quem está logado e tokens CSRF."""
+    def __init__(self, accounts=None, token="", user=None):
+        self.accounts, self.token, self.user = accounts, token, user
+    @property
+    def on(self):
+        return self.accounts is not None
+    @property
+    def csrf(self):
+        if not self.on:
+            return ""
+        return self.accounts.csrf_for_session(self.token) if self.user else self.accounts.csrf_anonymous()
+
 def filters_from(q):
     return {"q": arg(q, "q"), "familia": arg(q, "familia"), "nivel": arg(q, "nivel"), "modo": arg(q, "modo"),
-            "pais": arg(q, "pais"), "empresa": arg(q, "empresa"), "periodo": arg(q, "periodo"),
-            "ordem": arg(q, "ordem") if arg(q, "ordem") in SORTS else "recentes"}
+            "pais": arg(q, "pais"), "uf": arg(q, "uf").upper(), "cidade": arg(q, "cidade"), "empresa": arg(q, "empresa"),
+            "periodo": arg(q, "periodo"), "ordem": arg(q, "ordem") if arg(q, "ordem") in SORTS else "recentes"}
 
 def where(f, now):
     clauses = ["p.status='open'", "p.last_seen>=?"]
@@ -73,6 +96,12 @@ def where(f, now):
         clauses.append("p.remote='remote' AND p.country=''")
     elif f["pais"] == "br_global":
         clauses.append("(p.country='BR' OR (p.remote='remote' AND p.country=''))")
+    if f["uf"] in taxonomy.BR_STATES:
+        clauses.append("p.uf=?")
+        params.append(f["uf"])
+    if f["cidade"]:
+        clauses.append("p.city_key=?")
+        params.append(taxonomy.norm(f["cidade"]))
     if f["empresa"]:
         clauses.append("p.company=?")
         params.append(f["empresa"])
@@ -90,7 +119,7 @@ def search(db, f, page, now, size=PAGE_SIZE):
                       [*params, size, (page - 1) * size]).fetchall()
     return rows, total
 
-def facets(db, now):
+def facets(db, f, now):
     base = " WHERE status='open' AND last_seen>=?"
     p = [now - VISIBLE_WINDOW]
     out = {}
@@ -98,6 +127,11 @@ def facets(db, now):
         out[key] = {r[0]: r[1] for r in db.execute(f"SELECT {col},count(*) FROM postings{base} AND {col}!='' GROUP BY {col}", p)}
     out["pais"] = {"br": db.execute(f"SELECT count(*) FROM postings{base} AND country='BR'", p).fetchone()[0],
                    "global": db.execute(f"SELECT count(*) FROM postings{base} AND remote='remote' AND country=''", p).fetchone()[0]}
+    out["uf"] = {r[0]: r[1] for r in db.execute(f"SELECT uf,count(*) FROM postings{base} AND uf!='' GROUP BY uf", p)}
+    out["cidades"] = []
+    if f["uf"] in taxonomy.BR_STATES:
+        out["cidades"] = [(r[0], r[1], r[2]) for r in db.execute(
+            f"SELECT city_key,min(city),count(*) n FROM postings{base} AND uf=? AND city_key!='' GROUP BY city_key ORDER BY n DESC,2 LIMIT 80", [*p, f["uf"]])]
     out["total"] = db.execute(f"SELECT count(*) FROM postings{base}", p).fetchone()[0]
     out["companies"] = db.execute(f"SELECT count(DISTINCT company) FROM postings{base}", p).fetchone()[0]
     out["last"] = db.execute("SELECT max(last_ok) FROM ats_boards").fetchone()[0]
@@ -109,42 +143,61 @@ def link_ok(url):
     return p.scheme == "https" and bool(p.hostname) and not p.username
 
 # ------------------------------------------------------------------ HTML
-def shell(title, body, desc="Vagas de tecnologia verificadas direto nas fontes oficiais das empresas.", q=""):
+def shell(title, body, ctx=None, desc="Vagas de tecnologia verificadas direto nas fontes oficiais das empresas."):
+    ctx = ctx or Ctx()
+    if ctx.on and ctx.user:
+        auth = ('<a href="/conta">Minha conta</a><form method="post" action="/sair" class="inline">'
+                f'<input type="hidden" name="csrf" value="{esc(ctx.csrf)}"><button class="linklike">Sair</button></form>')
+    elif ctx.on:
+        auth = '<a href="/entrar">Entrar</a><a class="btn-small" href="/cadastro">Criar conta</a>'
+    else:
+        auth = ""
     return ('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{esc(title)}</title><meta name="description" content="{esc(desc)}"><meta name="robots" content="index,follow">'
             '<link rel="stylesheet" href="/site.css"><link rel="alternate" type="application/atom+xml" href="/feed.xml" title="Novas vagas"></head><body>'
             '<header class="top"><a class="brand" href="/"><span class="logo">JF</span>JobFinder</a>'
-            '<nav><a href="/">Vagas</a><a href="/empresas">Empresas</a><a href="/sobre">Como funciona</a></nav></header>'
+            f'<nav><a href="/">Vagas</a><a href="/empresas">Empresas</a><a href="/sobre">Como funciona</a>{auth}</nav></header>'
             f'<main>{body}</main>'
-            '<footer>JobFinder reúne anúncios publicados nos canais oficiais das empresas. Sempre confirme a vaga na página da empresa antes de se candidatar.</footer>'
-            '</body></html>')
+            '<footer>JobFinder reúne anúncios publicados nos canais oficiais das empresas. Sempre confirme a vaga na página da empresa antes de se candidatar. '
+            '<a href="/privacidade">Privacidade e termos</a></footer></body></html>')
 
 def qs(f, **over):
     data = {**f, **over}
     return urlencode({k: v for k, v in data.items() if v and not (k == "ordem" and v == "recentes")})
 
-def options(f, key, labels, counts, all_label):
+def options(f, key, labels, counts, all_label, title):
     opts = f'<option value="">{esc(all_label)}</option>'
     for value, label in labels.items():
         n = counts.get(value, 0)
         if n or f[key] == value:
             opts += f'<option value="{esc(value)}"{" selected" if f[key] == value else ""}>{esc(label)} ({n})</option>'
-    return f'<label>{esc(all_label.replace("Todas ", "").replace("Todos ", "").capitalize())}<select name="{key}">{opts}</select></label>'
+    return f'<label>{esc(title)}<select name="{key}">{opts}</select></label>'
 
 def form(f, fc):
-    country = f'<option value="">Qualquer lugar</option>' + "".join(
+    country = '<option value="">Qualquer lugar</option>' + "".join(
         f'<option value="{v}"{" selected" if f["pais"] == v else ""}>{esc(l)}</option>'
         for v, l in (("br", f"Brasil ({fc['pais']['br']})"), ("br_global", "Brasil + remoto sem país"), ("global", f"Remoto sem país definido ({fc['pais']['global']})")))
     periods = '<option value="">Qualquer data</option>' + "".join(
         f'<option value="{v}"{" selected" if f["periodo"] == v else ""}>{l}</option>' for v, l in (("1", "Últimas 24 h"), ("7", "Últimos 7 dias"), ("30", "Últimos 30 dias")))
+    uf_labels = {uf: f"{uf} — {name}" for uf, name in taxonomy.BR_STATES.items()}
+    cities = '<option value="">' + ("Todas as cidades" if fc["cidades"] else "Escolha um estado e busque") + "</option>" + "".join(
+        f'<option value="{esc(key)}"{" selected" if taxonomy.norm(f["cidade"]) == key else ""}>{esc(name)} ({n})</option>' for key, name, n in fc["cidades"])
     return ('<form class="search" method="get" action="/"><div class="bar"><input type="search" name="q" value="' + esc(f["q"]) +
             '" placeholder="Cargo, tecnologia, empresa ou cidade — ex.: python sênior, arquiteto de IA, dados" aria-label="Buscar vagas" autofocus><button>Buscar</button></div>'
-            '<div class="grid">' + options(f, "familia", taxonomy.FAMILY_LABELS, fc["familia"], "Todas as áreas") +
-            options(f, "nivel", taxonomy.SENIORITY_LABELS, fc["nivel"], "Todos os níveis") +
-            options(f, "modo", taxonomy.REMOTE_LABELS, fc["modo"], "Todas as modalidades") +
-            f'<label>Local<select name="pais">{country}</select></label><label>Publicada<select name="periodo">{periods}</select></label>'
+            '<div class="grid">' + options(f, "familia", taxonomy.FAMILY_LABELS, fc["familia"], "Todas as áreas", "Área") +
+            options(f, "nivel", taxonomy.SENIORITY_LABELS, fc["nivel"], "Todos os níveis", "Nível") +
+            options(f, "modo", taxonomy.REMOTE_LABELS, fc["modo"], "Todas as modalidades", "Modalidade") +
+            f'<label>Local<select name="pais">{country}</select></label>' +
+            options(f, "uf", uf_labels, fc["uf"], "Todos os estados", "Estado") +
+            f'<label>Cidade<select name="cidade">{cities}</select></label>'
+            f'<label>Publicada<select name="periodo">{periods}</select></label>'
             f'<label>Ordenar<select name="ordem"><option value="recentes">Mais recentes</option><option value="empresa"{" selected" if f["ordem"] == "empresa" else ""}>Empresa (A–Z)</option></select></label>'
             '</div>' + (f'<input type="hidden" name="empresa" value="{esc(f["empresa"])}">' if f["empresa"] else "") + '</form>')
+
+def place(row):
+    if row["city"]:
+        return f'{row["city"]}{" – " + row["uf"] if row["uf"] else ""}'
+    return row["location"] or "Local não informado"
 
 def chips(row):
     out = []
@@ -157,61 +210,84 @@ def chips(row):
         out.append(f'<span class="chip tag">{esc(tag)}</span>')
     return "".join(out)
 
-def card(row, now):
+def card(row, now, seen=None):
     new = ""
     if not row["baseline"] and now - row["first_seen"] < 172800:
         new = '<span class="badge-new">Nova</span>'
     when = f"Publicada {day(row['posted_at'])}" if row["posted_at"] else f"Vista pela 1ª vez {ago(row['first_seen'], now)}"
-    return (f'<article class="job"><div class="main"><h2><a href="/vaga/{row["id"]}">{esc(row["title"])}</a>{new}</h2>'
-            f'<p class="co"><a href="/?{esc(qs(filters_from({}), empresa=row["company"]))}">{esc(row["company"])}</a>'
-            f'<span> · {esc(row["location"] or "Local não informado")}</span></p><div class="chips">{chips(row)}</div></div>'
+    visited = '<span class="badge-seen">Você já viu</span>' if seen and row["id"] in seen else ""
+    return (f'<article class="job"><div class="main"><h2><a href="/vaga/{row["id"]}">{esc(row["title"])}</a>{new}{visited}</h2>'
+            f'<p class="co"><a href="/?{esc(urlencode({"empresa": row["company"]}))}">{esc(row["company"])}</a>'
+            f'<span> · {esc(place(row))}</span></p><div class="chips">{chips(row)}</div></div>'
             f'<div class="side"><span>{esc(when)}</span><span class="fresh">Verificada {esc(ago(row["last_seen"], now))}</span></div></article>')
 
-def pager(f, page, total):
+def pager(f, page, total, base="/"):
     pages = max(1, -(-total // PAGE_SIZE))
     links = []
     if page > 1:
-        links.append(f'<a href="/?{esc(qs(f, page=page - 1))}">← Anterior</a>')
+        links.append(f'<a href="{base}?{esc(qs(f, page=page - 1))}">← Anterior</a>')
     links.append(f"<span>Página {page} de {pages}</span>")
     if page < pages:
-        links.append(f'<a href="/?{esc(qs(f, page=page + 1))}">Próxima →</a>')
+        links.append(f'<a href="{base}?{esc(qs(f, page=page + 1))}">Próxima →</a>')
     return '<nav class="pager">' + "".join(links) + "</nav>"
 
-def page_home(db, q, now):
-    f = filters_from(q)
+def page_number(q):
     try:
-        page = max(1, min(400, int(arg(q, "page", "1"))))
+        return max(1, min(400, int(arg(q, "page", "1"))))
     except ValueError:
-        page = 1
-    fc = facets(db, now)
+        return 1
+
+def page_home(db, q, now, ctx):
+    f = filters_from(q)
+    page = page_number(q)
+    fc = facets(db, f, now)
     rows, total = search(db, f, page, now)
+    seen = ctx.accounts.seen_ids(ctx.user["id"], [r["id"] for r in rows]) if ctx.on and ctx.user else set()
     stats = (f'<p class="stats"><strong>{fc["total"]}</strong> vagas abertas em <strong>{fc["companies"]}</strong> empresas · '
              f'<strong>{fc["new24"]}</strong> novas nas últimas 24 h · fontes verificadas {esc(ago(fc["last"], now))}</p>')
     body = '<section class="hero"><h1>Vagas de tecnologia, direto da fonte</h1>' + stats + "</section>" + form(f, fc)
     body += f'<p class="count">{total} resultado{"s" if total != 1 else ""}</p>'
-    body += "".join(card(r, now) for r in rows) if rows else '<div class="empty">Nenhuma vaga com esses filtros. Tente menos termos ou outra área.</div>'
+    body += "".join(card(r, now, seen) for r in rows) if rows else '<div class="empty">Nenhuma vaga com esses filtros. Tente menos termos ou outra área.</div>'
     body += pager(f, page, total) if total > PAGE_SIZE else ""
-    return 200, "text/html; charset=utf-8", shell("JobFinder — Vagas de tecnologia", body)
+    return 200, "text/html; charset=utf-8", shell("JobFinder — Vagas de tecnologia", body, ctx)
 
-def page_job(db, job_id, now):
-    row = db.execute("SELECT p.*, b.last_ok FROM postings p LEFT JOIN ats_boards b ON b.ats=p.ats AND b.board=p.board WHERE p.id=?", (job_id,)).fetchone()
+def post_form(action, csrf, inner, cls="form"):
+    return f'<form method="post" action="{esc(action)}" class="{cls}"><input type="hidden" name="csrf" value="{esc(csrf)}">{inner}</form>'
+
+def job_user_box(row, ctx, visit):
+    if not ctx.on:
+        return ""
+    if not ctx.user:
+        return ('<aside class="userbox"><strong>Guarde seu histórico.</strong> <a href="/cadastro">Crie uma conta gratuita</a> ou '
+                f'<a href="/entrar?next={esc("/vaga/" + str(row["id"]))}">entre</a> para lembrar das vagas que você já viu.</aside>')
+    seen = f'Você viu esta vaga em {day(visit["first_view"])}' if visit else ""
+    opened = f' · abriu no site da empresa em {day(visit["clicked_at"])}' if visit and visit["clicked_at"] else ""
+    if visit and visit["applied_at"]:
+        toggle = post_form(f'/vaga/{row["id"]}/candidatura', ctx.csrf, '<input type="hidden" name="marcar" value="0"><button class="ghost">Desmarcar candidatura</button>', "inline")
+        state = f'<span class="ok">✔ Você marcou que se candidatou em {esc(day(visit["applied_at"]))}</span>'
+    else:
+        toggle = post_form(f'/vaga/{row["id"]}/candidatura', ctx.csrf, '<input type="hidden" name="marcar" value="1"><button class="ghost">Marquei que me candidatei</button>', "inline")
+        state = ""
+    return f'<aside class="userbox"><span>{esc(seen + opened)}</span> {state} {toggle}</aside>'
+
+def page_job(db, job_id, now, ctx, visit=None):
+    row = db.execute("SELECT p.* FROM postings p WHERE p.id=?", (job_id,)).fetchone()
     if row is None:
-        return 404, "text/html; charset=utf-8", shell("Vaga não encontrada", '<div class="empty">Vaga não encontrada.</div>')
+        return 404, "text/html; charset=utf-8", shell("Vaga não encontrada", '<div class="empty">Vaga não encontrada.</div>', ctx)
     closed = row["status"] != "open"
-    apply = (f'<a class="cta" href="{esc(row["url"])}" rel="nofollow noopener noreferrer" target="_blank">Ver vaga no site da empresa ↗</a>'
-             if link_ok(row["url"]) else "")
+    apply = (f'<a class="cta" href="/ir/{row["id"]}" rel="nofollow noopener noreferrer" target="_blank">Ver vaga no site da empresa ↗</a>' if link_ok(row["url"]) else "")
     notice = ('<p class="warn">Esta vaga não aparece mais na listagem oficial da empresa'
               + (f' (desde {day(row["closed_at"])})' if row["closed_at"] else "") + ". Provavelmente foi encerrada.</p>") if closed else ""
     desc = f'<section class="desc"><h2>Resumo do anúncio</h2><p>{esc(row["description"])}</p></section>' if row["description"] else ""
     body = (f'<a class="back" href="/">← Voltar para as vagas</a><article class="detail"><h1>{esc(row["title"])}</h1>'
-            f'<p class="co"><a href="/?{esc(urlencode({"empresa": row["company"]}))}">{esc(row["company"])}</a> · {esc(row["location"] or "Local não informado")}</p>'
-            f'<div class="chips">{chips(row)}</div>{notice}{apply}{desc}'
+            f'<p class="co"><a href="/?{esc(urlencode({"empresa": row["company"]}))}">{esc(row["company"])}</a> · {esc(place(row))}</p>'
+            f'<div class="chips">{chips(row)}</div>{notice}{apply}{job_user_box(row, ctx, visit)}{desc}'
             f'<dl class="meta"><dt>Publicada</dt><dd>{esc(day(row["posted_at"]) if row["posted_at"] else "não informado pela fonte")}</dd>'
             f'<dt>Vista pela 1ª vez</dt><dd>{esc(day(row["first_seen"]))}</dd><dt>Última verificação na fonte</dt><dd>{esc(ago(row["last_seen"], now))}</dd>'
             f'<dt>Fonte</dt><dd>{esc(row["ats"].title())}</dd></dl></article>')
-    return 200, "text/html; charset=utf-8", shell(f'{row["title"]} — {row["company"]}', body, desc=f'{row["title"]} em {row["company"]} ({row["location"]})')
+    return 200, "text/html; charset=utf-8", shell(f'{row["title"]} — {row["company"]}', body, ctx, desc=f'{row["title"]} em {row["company"]} ({row["location"]})')
 
-def page_companies(db, q, now):
+def page_companies(db, q, now, ctx):
     term = taxonomy.norm(arg(q, "q"))
     rows = db.execute("""SELECT company,count(*) n,max(COALESCE(posted_at,first_seen)) latest FROM postings
         WHERE status='open' AND last_seen>=? AND (?='' OR lower(company) LIKE ?) GROUP BY company ORDER BY n DESC,company LIMIT 400""",
@@ -220,12 +296,12 @@ def page_companies(db, q, now):
             f'<input type="search" name="q" value="{esc(arg(q, "q"))}" placeholder="Filtrar empresas"><button>Filtrar</button></div></form><div class="companies">')
     body += "".join(f'<a class="co-card" href="/?{esc(urlencode({"empresa": r["company"]}))}"><strong>{esc(r["company"])}</strong>'
                     f'<span>{r["n"]} vaga{"s" if r["n"] != 1 else ""} · última {esc(ago(r["latest"], now))}</span></a>' for r in rows)
-    return 200, "text/html; charset=utf-8", shell("Empresas — JobFinder", body + "</div>")
+    return 200, "text/html; charset=utf-8", shell("Empresas — JobFinder", body + "</div>", ctx)
 
 ABOUT = """<h1>Como funciona</h1>
 <p>O JobFinder lê periodicamente as <strong>páginas de carreira e as APIs públicas</strong> das empresas (Greenhouse, Lever, Ashby, Workable,
 SmartRecruiters, Recruitee e Gupy) e guarda apenas vagas de <strong>tecnologia</strong>: desenvolvimento, dados, IA, DevOps/SRE, segurança, QA,
-arquitetura e liderança técnica.</p>
+arquitetura e liderança técnica. É gratuito e independente: não vende análise de currículo nem intermedia candidaturas.</p>
 <h2>Frescor das vagas</h2>
 <ul><li>Cada fonte é relida a cada <strong>6 horas</strong>. Cada vaga mostra quando foi verificada pela última vez.</li>
 <li>Uma vaga some da busca quando deixa de aparecer na listagem oficial da empresa. Falhas de rede <em>não</em> encerram vagas.</li>
@@ -233,22 +309,113 @@ arquitetura e liderança técnica.</p>
 <li>O selo <strong>Nova</strong> indica vagas que surgiram depois da primeira leitura da empresa.</li></ul>
 <h2>Limites</h2>
 <p>Estar na listagem não garante que a empresa ainda esteja contratando. Datas de publicação dependem da fonte; quando ausentes, mostramos a primeira vez que vimos a vaga.
-Nada é enviado em seu nome: você se candidata no site da empresa. Respeitamos robots.txt e limites de acesso de cada site.</p>
+Você se candidata sempre no site da empresa; o JobFinder <strong>não sabe</strong> se você se inscreveu — essa marcação é sua.
+Respeitamos robots.txt e limites de acesso de cada site.</p>
 <p><a href="/feed.xml">Feed de novas vagas (Atom)</a> · <a href="/api/vagas">API JSON</a></p>"""
 
-def page_about():
-    return 200, "text/html; charset=utf-8", shell("Como funciona — JobFinder", '<article class="prose">' + ABOUT + "</article>")
+PRIVACY = """<h1>Privacidade e termos</h1>
+<p><strong>Navegar e buscar não exige conta nem cookies.</strong> Criar conta é opcional e serve apenas para guardar seu histórico de vagas.</p>
+<h2>Dados que guardamos (somente se você criar conta)</h2>
+<ul><li><strong>E-mail</strong>, usado só para identificar a conta (não enviamos e-mails).</li>
+<li><strong>Senha</strong>, guardada apenas como hash (scrypt); nunca em texto.</li>
+<li><strong>Código de recuperação</strong>, guardado apenas como hash.</li>
+<li><strong>Histórico</strong>: vagas que você abriu aqui, se abriu o site da empresa e se marcou "me candidatei" (marcação sua), com datas.</li>
+<li><strong>Cookie de sessão</strong> estritamente necessário para manter você logado (30 dias). Não usamos cookies de publicidade ou análise.</li></ul>
+<h2>Seus direitos (LGPD)</h2>
+<ul><li><strong>Acesso e portabilidade:</strong> em "Minha conta" você baixa todos os seus dados em JSON.</li>
+<li><strong>Exclusão:</strong> em "Minha conta" você apaga a conta e todo o histórico imediatamente e de forma definitiva.</li>
+<li>Não vendemos nem compartilhamos seus dados com terceiros.</li></ul>
+<h2>Termos</h2>
+<ul><li>O serviço é gratuito e fornecido como está, sem garantia de disponibilidade das vagas.</li>
+<li>As vagas pertencem às empresas que as publicaram; o JobFinder apenas indica o link oficial.</li>
+<li>O e-mail não é verificado. Guarde seu código de recuperação: sem ele, não há como recuperar a senha.</li></ul>"""
+
+def page_static(title, content, ctx):
+    return 200, "text/html; charset=utf-8", shell(title, '<article class="prose">' + content + "</article>", ctx)
+
+def msg(text, kind="error"):
+    return f'<p class="msg {kind}">{esc(text)}</p>' if text else ""
+
+def field(name, label, kind="text", value="", extra=""):
+    return f'<label>{esc(label)}<input type="{kind}" name="{name}" value="{esc(value)}" {extra}></label>'
+
+def page_register(ctx, error="", email="", nxt="/"):
+    inner = (field("email", "E-mail", "email", email, 'required maxlength="254" autocomplete="email"') +
+             field("password", f"Senha (mínimo {acc.MIN_PASSWORD} caracteres)", "password", "", f'required minlength="{acc.MIN_PASSWORD}" maxlength="{acc.MAX_PASSWORD}" autocomplete="new-password"') +
+             '<label class="check"><input type="checkbox" name="aceito" value="1" required> <span>Li e aceito a <a href="/privacidade" target="_blank">política de privacidade e os termos</a>.</span></label>'
+             f'<input type="hidden" name="next" value="{esc(nxt)}"><button>Criar conta gratuita</button>')
+    body = (f'<article class="prose narrow"><h1>Criar conta</h1><p>Grátis e sem e-mail de confirmação. Você ganha um <strong>histórico das vagas que viu</strong> '
+            f'e pode marcar onde se candidatou.</p>{msg(error)}{post_form("/cadastro", ctx.csrf, inner)}'
+            '<p class="alt">Já tem conta? <a href="/entrar">Entrar</a></p></article>')
+    return 200 if not error else 400, "text/html; charset=utf-8", shell("Criar conta — JobFinder", body, ctx)
+
+def page_login(ctx, error="", email="", nxt="/", status=200):
+    inner = (field("email", "E-mail", "email", email, 'required autocomplete="email"') +
+             field("password", "Senha", "password", "", 'required autocomplete="current-password"') +
+             f'<input type="hidden" name="next" value="{esc(nxt)}"><button>Entrar</button>')
+    body = (f'<article class="prose narrow"><h1>Entrar</h1>{msg(error)}{post_form("/entrar", ctx.csrf, inner)}'
+            '<p class="alt">Primeira vez? <a href="/cadastro">Criar conta</a> · <a href="/recuperar">Esqueci a senha</a></p></article>')
+    return status, "text/html; charset=utf-8", shell("Entrar — JobFinder", body, ctx)
+
+def page_recover(ctx, error="", email=""):
+    inner = (field("email", "E-mail", "email", email, 'required autocomplete="email"') +
+             field("code", "Código de recuperação", "text", "", 'required autocomplete="off" placeholder="XXXXXX-XXXXXX-XXXXXX-XXXXXX"') +
+             field("password", f"Nova senha (mínimo {acc.MIN_PASSWORD} caracteres)", "password", "", f'required minlength="{acc.MIN_PASSWORD}" autocomplete="new-password"') +
+             "<button>Redefinir senha</button>")
+    body = (f'<article class="prose narrow"><h1>Recuperar acesso</h1><p>Como não enviamos e-mails, a recuperação usa o <strong>código</strong> '
+            f'mostrado quando você criou a conta.</p>{msg(error)}{post_form("/recuperar", ctx.csrf, inner)}</article>')
+    return 200 if not error else 400, "text/html; charset=utf-8", shell("Recuperar acesso — JobFinder", body, ctx)
+
+def page_recovery_code(ctx, code, headline):
+    body = (f'<article class="prose narrow"><h1>{esc(headline)}</h1><p><strong>Guarde este código agora.</strong> Ele é a única forma de recuperar a senha '
+            'e <strong>não será mostrado de novo</strong>.</p>'
+            f'<p class="code">{esc(code)}</p><p><a class="cta" href="/">Começar a buscar vagas</a></p></article>')
+    return 200, "text/html; charset=utf-8", shell(headline, body, ctx)
+
+def page_account(db, ctx, q, now):
+    only = arg(q, "aba") == "candidaturas"
+    page = page_number(q)
+    rows, total = ctx.accounts.history(ctx.user["id"], only, PAGE_SIZE, (page - 1) * PAGE_SIZE)
+    live = {}
+    if rows:
+        marks = ",".join("?" for _ in rows)
+        live = {r["id"]: r for r in db.execute(f"SELECT id,status,last_seen FROM postings WHERE id IN ({marks})", [r["posting_id"] for r in rows])}
+    counts = ctx.accounts.counts(ctx.user["id"])
+    tabs = (f'<nav class="tabs"><a href="/conta"{" class=active" if not only else ""}>Histórico ({counts["viewed"]})</a>'
+            f'<a href="/conta?aba=candidaturas"{" class=active" if only else ""}>Candidaturas marcadas ({counts["applied"]})</a></nav>')
+    items = ""
+    for r in rows:
+        job = live.get(r["posting_id"])
+        status = ('<span class="chip remote-remote">Ainda aberta</span>' if job and job["status"] == "open" and now - job["last_seen"] < VISIBLE_WINDOW
+                  else '<span class="chip">Provavelmente encerrada</span>' if job else '<span class="chip">Não está mais no catálogo</span>')
+        flags = []
+        if r["clicked_at"]:
+            flags.append("abriu no site da empresa")
+        if r["applied_at"]:
+            flags.append(f"candidatura marcada em {day(r['applied_at'])}")
+        detail = f"{r['views']}× visto" + ("; " + ", ".join(flags) if flags else "")
+        title = f'<a href="/vaga/{r["posting_id"]}">{esc(r["title"])}</a>' if job else esc(r["title"])
+        items += (f'<article class="job"><div class="main"><h2>{title}</h2><p class="co">{esc(r["company"])}<span> · {esc(r["location"])}</span></p>'
+                  f'<div class="chips">{status}</div></div><div class="side"><span>Visto {esc(ago(r["last_view"], now))}</span>'
+                  f'<span>{esc(detail)}</span></div></article>')
+    if not rows:
+        items = '<div class="empty">Nada por aqui ainda. As vagas que você abrir aparecem neste histórico.</div>'
+    danger = post_form("/conta/excluir", ctx.csrf, field("password", "Confirme sua senha para excluir a conta", "password", "", 'required autocomplete="current-password"') +
+                       '<button class="danger">Excluir minha conta e todo o histórico</button>')
+    body = (f'<h1>Minha conta</h1><p class="co">{esc(ctx.user["email"])}</p>{tabs}{items}'
+            + (pager({"aba": "candidaturas"} if only else {}, page, total, "/conta") if total > PAGE_SIZE else "")
+            + '<section class="prose"><h2>Seus dados</h2><p><a href="/conta/exportar">Baixar meus dados (JSON)</a></p>'
+            + f'<details><summary>Excluir conta</summary>{danger}</details></section>')
+    return 200, "text/html; charset=utf-8", shell("Minha conta — JobFinder", body, ctx)
 
 def api_jobs(db, q, now):
     f = filters_from(q)
-    try:
-        page = max(1, min(400, int(arg(q, "page", "1"))))
-    except ValueError:
-        page = 1
+    page = page_number(q)
     rows, total = search(db, f, page, now, size=50)
-    items = [{"id": r["id"], "title": r["title"], "company": r["company"], "location": r["location"], "country": r["country"],
-              "remote": r["remote"], "family": r["family"], "seniority": r["seniority"], "tags": [t for t in r["tags"].split(",") if t],
-              "url": r["url"], "posted_at": r["posted_at"], "first_seen": r["first_seen"], "last_seen": r["last_seen"],
+    items = [{"id": r["id"], "title": r["title"], "company": r["company"], "location": r["location"], "city": r["city"], "uf": r["uf"],
+              "country": r["country"], "remote": r["remote"], "family": r["family"], "seniority": r["seniority"],
+              "tags": [t for t in r["tags"].split(",") if t], "url": r["url"], "posted_at": r["posted_at"],
+              "first_seen": r["first_seen"], "last_seen": r["last_seen"],
               "is_new": (not r["baseline"]) and now - r["first_seen"] < 172800} for r in rows]
     return 200, "application/json; charset=utf-8", json.dumps({"total": total, "page": page, "page_size": 50, "items": items}, ensure_ascii=False)
 
@@ -259,12 +426,12 @@ def feed(db, q, now):
     entries = "".join(
         f'<entry><id>urn:jobfinder:{r["id"]}</id><title>{esc(r["title"])} — {esc(r["company"])}</title>'
         f'<link href="{esc(r["url"])}"/><updated>{stamp(r["first_seen"])}</updated>'
-        f'<summary>{esc(r["location"])} · {esc(taxonomy.FAMILY_LABELS.get(r["family"], ""))}</summary></entry>' for r in rows if link_ok(r["url"]))
+        f'<summary>{esc(place(r))} · {esc(taxonomy.FAMILY_LABELS.get(r["family"], ""))}</summary></entry>' for r in rows if link_ok(r["url"]))
     xml = ('<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom"><title>JobFinder — novas vagas</title>'
            f'<id>urn:jobfinder:feed</id><updated>{stamp(now)}</updated>{entries}</feed>')
     return 200, "application/atom+xml; charset=utf-8", xml
 
-# --------------------------------------------------------------- servidor
+# --------------------------------------------------------------- limites e cache
 class Limiter:
     def __init__(self, per_minute=120):
         self.per_minute, self.hits = per_minute, {}
@@ -291,31 +458,77 @@ class Cache:
             self.items.clear()
         self.items[key] = (time.monotonic() if now is None else now, value)
 
-def route(db, path, query, now):
+# ------------------------------------------------------------------ roteamento
+def resp(status, ctype, body, headers=None):
+    return status, ctype, body, headers or {}
+
+def redirect(location, status=303, headers=None):
+    return resp(status, "text/plain; charset=utf-8", "", {"Location": location, **(headers or {})})
+
+def route_get(db, path, query, now, ctx):
     if path == "/":
-        return page_home(db, query, now)
+        return page_home(db, query, now, ctx)
     if path.startswith("/vaga/"):
         tail = path[6:]
-        return page_job(db, int(tail), now) if tail.isdigit() and len(tail) < 12 else (404, "text/plain; charset=utf-8", "Not found")
+        if not (tail.isdigit() and len(tail) < 12):
+            return 404, "text/plain; charset=utf-8", "Not found"
+        visit = None
+        if ctx.on and ctx.user:
+            row = db.execute("SELECT id,title,company,location,url FROM postings WHERE id=?", (int(tail),)).fetchone()
+            if row:
+                ctx.accounts.record_view(ctx.user["id"], dict(row))
+                visit = ctx.accounts.visit(ctx.user["id"], int(tail))
+        return page_job(db, int(tail), now, ctx, visit)
+    if path.startswith("/ir/"):
+        tail = path[4:]
+        row = db.execute("SELECT id,title,company,location,url FROM postings WHERE id=?", (int(tail),)).fetchone() if tail.isdigit() and len(tail) < 12 else None
+        if row is None or not link_ok(row["url"]):
+            return 404, "text/plain; charset=utf-8", "Not found"
+        if ctx.on and ctx.user:
+            ctx.accounts.record_click(ctx.user["id"], dict(row))
+        return redirect(row["url"], 302)
     if path == "/empresas":
-        return page_companies(db, query, now)
+        return page_companies(db, query, now, ctx)
     if path == "/sobre":
-        return page_about()
+        return page_static("Como funciona — JobFinder", ABOUT, ctx)
+    if path == "/privacidade":
+        return page_static("Privacidade e termos — JobFinder", PRIVACY, ctx)
     if path == "/api/vagas":
         return api_jobs(db, query, now)
     if path == "/feed.xml":
         return feed(db, query, now)
+    if ctx.on:
+        nxt = safe_next(arg(query, "next"))
+        if path in ("/cadastro", "/entrar", "/recuperar") and ctx.user:
+            return redirect("/conta")
+        if path == "/cadastro":
+            return page_register(ctx, nxt=nxt)
+        if path == "/entrar":
+            return page_login(ctx, nxt=nxt)
+        if path == "/recuperar":
+            return page_recover(ctx)
+        if path in ("/conta", "/conta/exportar"):
+            if not ctx.user:
+                return redirect("/entrar?" + urlencode({"next": path}))
+            if path == "/conta":
+                return page_account(db, ctx, query, now)
+            data = json.dumps(ctx.accounts.export(ctx.user["id"]), ensure_ascii=False, indent=1)
+            return resp(200, "application/json; charset=utf-8", data, {"Content-Disposition": 'attachment; filename="meus-dados-jobfinder.json"'})
     return 404, "text/plain; charset=utf-8", "Not found"
 
-def handler(db_path, trust_proxy=False, per_minute=120):
+def handler(db_path, trust_proxy=False, per_minute=120, users_db=None, secure_cookies=True, register_per_hour=10):
     limiter, cache = Limiter(per_minute), Cache()
+    accounts = acc.Accounts(users_db, register_per_hour=register_per_hour) if users_db else None
+
     class Handler(BaseHTTPRequestHandler):
         server_version = "JobFinder"
+
         def client_ip(self):
             if trust_proxy:
                 return (self.headers.get("CF-Connecting-IP") or self.headers.get("X-Forwarded-For", "").split(",")[0].strip()
                         or self.client_address[0])
             return self.client_address[0]
+
         def send(self, status, ctype, body, head=False, extra=None):
             data = body if isinstance(body, bytes) else body.encode("utf-8")
             self.send_response(status)
@@ -325,11 +538,40 @@ def handler(db_path, trust_proxy=False, per_minute=120):
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+            self.send_header("Vary", "Cookie")
             for k, v in (extra or {}).items():
                 self.send_header(k, v)
             self.end_headers()
             if not head:
                 self.wfile.write(data)
+
+        def token(self):
+            raw = self.headers.get("Cookie", "")
+            if COOKIE not in raw:
+                return ""
+            try:
+                jar = SimpleCookie()
+                jar.load(raw)
+                return jar[COOKIE].value if COOKIE in jar else ""
+            except Exception:
+                return ""
+
+        def context(self):
+            token = self.token()
+            user = accounts.user_for(token) if accounts and token else None
+            return Ctx(accounts, token if user else "", user), bool(token)
+
+        def cookie(self, token, clear=False):
+            base = f"{COOKIE}={'' if clear else token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={0 if clear else acc.SESSION_DAYS * 86400}"
+            return {"Set-Cookie": base + ("; Secure" if secure_cookies else "")}
+
+        def reply(self, result, head, private):
+            status, ctype, body = result[:3]
+            extra = dict(result[3]) if len(result) > 3 else {}
+            extra.setdefault("Cache-Control", "no-store" if private or status != 200 else "public, max-age=60")
+            self.send(status, ctype, body, head, extra)
+
+        # ------------------------------------------------------------------ GET
         def serve(self, head):
             p = urlsplit(self.path)
             if p.path == "/health":
@@ -343,48 +585,136 @@ def handler(db_path, trust_proxy=False, per_minute=120):
                 return self.send(200, "text/css; charset=utf-8", CSS.read_bytes(), head, {"Cache-Control": "public, max-age=3600"})
             if not limiter.allow(self.client_ip()):
                 return self.send(429, "text/plain; charset=utf-8", "Muitas requisições. Tente novamente em instantes.", head, {"Retry-After": "30"})
+            ctx, has_cookie = self.context()
             key = p.path + "?" + p.query
-            cached = cache.get(key)
+            cacheable = p.path in CACHEABLE or p.path.startswith("/vaga/")
+            use_cache = cacheable and not has_cookie
+            cached = cache.get(key) if use_cache else None
             if cached is None:
                 try:
                     with closing(readonly(db_path)) as db:
-                        cached = route(db, p.path, parse_qs(p.query, max_num_fields=20), time.time())
+                        cached = route_get(db, p.path, parse_qs(p.query, max_num_fields=20), time.time(), ctx)
                 except (sqlite3.Error, OSError, ValueError):
                     return self.send(503, "text/plain; charset=utf-8", "Serviço temporariamente indisponível.", head, {"Retry-After": "60"})
-                if cached[0] == 200:
+                if use_cache and cached[0] == 200 and len(cached) == 3:
                     cache.put(key, cached)
-            status, ctype, body = cached
-            self.send(status, ctype, body, head, {"Cache-Control": "public, max-age=60" if status == 200 else "no-store"})
+            self.reply(cached, head, private=bool(ctx.user) or has_cookie or not cacheable)
+
         def do_GET(self):
             self.serve(False)
+
         def do_HEAD(self):
             self.serve(True)
-        def do_POST(self):
+
+        # ----------------------------------------------------------------- POST
+        def read_form(self):
             try:
-                remaining = min(int(self.headers.get("Content-Length") or 0), 65536)
+                length = min(int(self.headers.get("Content-Length") or 0), 8192)
             except ValueError:
-                remaining = 0
-            while remaining > 0:                      # esvazia o corpo para não resetar a conexão do cliente
-                chunk = self.rfile.read(min(remaining, 8192))
-                if not chunk:
-                    break
-                remaining -= len(chunk)
-            self.send(405, "text/plain; charset=utf-8", "Método não permitido", extra={"Allow": "GET, HEAD"})
-        do_PUT = do_DELETE = do_PATCH = do_POST
+                length = 0
+            raw = self.rfile.read(length) if length > 0 else b""
+            return {k: v[0] for k, v in parse_qs(raw.decode("utf-8", "replace"), keep_blank_values=True, max_num_fields=20).items()}
+
+        def same_origin(self):
+            if self.headers.get("Sec-Fetch-Site") == "cross-site":
+                return False
+            origin = self.headers.get("Origin")
+            if not origin or origin == "null":
+                return origin is None
+            host = (self.headers.get("Host") or "").split(":")[0].lower()
+            return (urlsplit(origin).hostname or "").lower() == host
+
+        def do_POST(self):
+            form = self.read_form()                      # sempre esvazia o corpo (evita reset da conexão)
+            p = urlsplit(self.path)
+            if accounts is None or p.path not in ("/cadastro", "/entrar", "/recuperar", "/sair", "/conta/excluir") and not (
+                    p.path.startswith("/vaga/") and p.path.endswith("/candidatura")):
+                return self.send(405, "text/plain; charset=utf-8", "Método não permitido", extra={"Allow": "GET, HEAD"})
+            if not limiter.allow(self.client_ip()):
+                return self.send(429, "text/plain; charset=utf-8", "Muitas requisições.", extra={"Retry-After": "30"})
+            ctx, _ = self.context()
+            if not self.same_origin() or not accounts.csrf_valid(form.get("csrf"), ctx.token or None):
+                return self.send(403, "text/plain; charset=utf-8", "Requisição inválida ou expirada. Volte e tente novamente.", extra={"Cache-Control": "no-store"})
+            try:
+                result = self.route_post(p.path, form, ctx)
+            except sqlite3.Error:
+                return self.send(503, "text/plain; charset=utf-8", "Serviço temporariamente indisponível.", extra={"Retry-After": "60"})
+            self.reply(result, False, private=True)
+
+        def route_post(self, path, form, ctx):
+            ip = self.client_ip()
+            email = (form.get("email") or "").strip().lower()[:254]
+            nxt = safe_next(form.get("next"))
+            if path == "/cadastro":
+                if not accounts.register_ip.allow(ip):
+                    _, ctype, body = page_register(ctx, "Muitos cadastros deste endereço. Tente mais tarde.", email, nxt)
+                    return resp(429, ctype, body)
+                if form.get("aceito") != "1":
+                    return page_register(ctx, "É preciso aceitar a política de privacidade.", email, nxt)
+                try:
+                    user_id, code = accounts.register(email, form.get("password", ""))
+                except acc.AccountError as exc:
+                    return page_register(ctx, str(exc), email, nxt)
+                token = accounts.create_session(user_id)
+                status, ctype, body = page_recovery_code(Ctx(accounts, token, {"id": user_id, "email": email}), code, "Conta criada!")
+                return resp(status, ctype, body, self.cookie(token))
+            if path == "/entrar":
+                if not (accounts.login_ip.check(ip) and accounts.login_email.check(email)):
+                    return page_login(ctx, "Muitas tentativas. Aguarde alguns minutos e tente de novo.", email, nxt, 429)
+                user_id = accounts.authenticate(email, form.get("password", ""))
+                if user_id is None:
+                    accounts.login_ip.hit(ip)
+                    accounts.login_email.hit(email)
+                    return page_login(ctx, "E-mail ou senha incorretos.", email, nxt, 401)
+                return redirect(nxt, 303, self.cookie(accounts.create_session(user_id)))
+            if path == "/recuperar":
+                if not (accounts.recover_ip.check(ip) and accounts.recover_email.check(email)):
+                    return resp(429, "text/html; charset=utf-8", page_recover(ctx, "Muitas tentativas. Tente mais tarde.", email)[2])
+                try:
+                    result = accounts.recover(email, form.get("code", ""), form.get("password", ""))
+                except acc.AccountError as exc:
+                    return page_recover(ctx, str(exc), email)
+                if result is None:
+                    accounts.recover_ip.hit(ip)
+                    accounts.recover_email.hit(email)
+                    return page_recover(ctx, "E-mail ou código de recuperação incorretos.", email)
+                user_id, code = result
+                token = accounts.create_session(user_id)
+                status, ctype, body = page_recovery_code(Ctx(accounts, token, {"id": user_id, "email": email}), code, "Senha redefinida")
+                return resp(status, ctype, body, self.cookie(token))
+            if not ctx.user:
+                return redirect("/entrar")
+            if path == "/sair":
+                accounts.end_session(ctx.token)
+                return redirect("/", 303, self.cookie("", clear=True))
+            if path == "/conta/excluir":
+                if not accounts.delete_user(ctx.user["id"], form.get("password", "")):
+                    return resp(403, "text/html; charset=utf-8", shell("Senha incorreta", '<article class="prose"><h1>Senha incorreta</h1><p>A conta não foi excluída.</p><p><a href="/conta">Voltar</a></p></article>', ctx))
+                gone = shell("Conta excluída", '<article class="prose"><h1>Conta excluída</h1><p>Sua conta e todo o seu histórico foram apagados.</p><p><a href="/">Voltar às vagas</a></p></article>', Ctx(accounts))
+                return resp(200, "text/html; charset=utf-8", gone, self.cookie("", clear=True))
+            job_id = path.split("/")[2]
+            if job_id.isdigit():
+                accounts.set_applied(ctx.user["id"], int(job_id), form.get("marcar") == "1")
+                return redirect(f"/vaga/{int(job_id)}")
+            return resp(404, "text/plain; charset=utf-8", "Not found")
+
         def log_message(self, fmt, *args):
             pass
+
     return Handler
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--db", default="jobfinder.sqlite3")
+    p.add_argument("--users-db", default="", help="banco de contas; vazio desliga cadastro e login")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=18770)
-    p.add_argument("--trust-proxy", action="store_true", help="usar CF-Connecting-IP para o limite por IP")
+    p.add_argument("--trust-proxy", action="store_true", help="usar CF-Connecting-IP para limites por IP")
+    p.add_argument("--insecure-cookies", action="store_true", help="cookie sem Secure (apenas desenvolvimento em http)")
     p.add_argument("--rate", type=int, default=120, help="requisições por minuto por IP")
     a = p.parse_args()
-    server = ThreadingHTTPServer((a.host, a.port), handler(a.db, a.trust_proxy, a.rate))
-    print(f"JobFinder site: http://{a.host}:{a.port}", flush=True)
+    server = ThreadingHTTPServer((a.host, a.port), handler(a.db, a.trust_proxy, a.rate, a.users_db or None, not a.insecure_cookies))
+    print(f"JobFinder site: http://{a.host}:{a.port} (contas {'ligadas' if a.users_db else 'desligadas'})", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

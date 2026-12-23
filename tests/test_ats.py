@@ -194,3 +194,16 @@ class CycleIntegration(unittest.TestCase):
             self.assertEqual(result["ats_boards"], {"active": 1})
             # sem boards/probes: nada é sincronizado (compatível com o comportamento anterior)
             self.assertIsNone(cs.cycle(db, Fake({}), {"seeds": [], "directories": []}, 5, 0, 3, 48)["vagas"])
+
+class MigrationTests(unittest.TestCase):
+    def test_old_postings_table_gets_place_columns(self):
+        db = sqlite3.connect(":memory:")
+        db.execute("""CREATE TABLE postings (id INTEGER PRIMARY KEY, ats TEXT, board TEXT, ext_id TEXT, company TEXT, domain TEXT, title TEXT,
+            location TEXT, country TEXT, remote TEXT, url TEXT, department TEXT, description TEXT, family TEXT, seniority TEXT, tags TEXT,
+            posted_at REAL, first_seen REAL, last_seen REAL, closed_at REAL, status TEXT, baseline INTEGER, search TEXT)""")
+        db.execute("INSERT INTO postings(id,ats,board,ext_id,company,title,location,country,url) VALUES(1,'g','b','1','C','T','Campinas, São Paulo, Brasil','BR','https://x')")
+        db.execute("INSERT INTO postings(id,ats,board,ext_id,company,title,location,country,url) VALUES(2,'g','b','2','C','T','Remote','','https://x')")
+        ats.ensure_schema(db)
+        ats.ensure_schema(db)                                   # idempotente
+        self.assertEqual(db.execute("SELECT city,city_key,uf FROM postings WHERE id=1").fetchone(), ("Campinas", "campinas", "SP"))
+        self.assertEqual(db.execute("SELECT city,uf FROM postings WHERE id=2").fetchone(), ("", ""))

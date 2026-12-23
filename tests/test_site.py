@@ -141,3 +141,229 @@ class LimiterTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class PlaceFilterTests(SiteTests):
+    """Reaproveita o servidor da classe base (sem contas) para testar estado/cidade."""
+    def test_uf_and_city_filters(self):
+        self.assertIn("Engenheiro de Dados", self.get("/?uf=SP")[2])
+        self.assertIn("1 resultado<", self.get("/?uf=SP")[2])
+        self.assertIn("Mobile Developer", self.get("/?uf=PE&cidade=Recife")[2])
+        self.assertIn("0 resultados", self.get("/?uf=PE&cidade=Curitiba")[2])
+        self.assertIn("4 resultados", self.get("/?uf=XX")[2])      # UF inválida é ignorada
+        body = self.get("/?uf=SP")[2]
+        self.assertIn("São Paulo (1)", body)                       # cidades do estado escolhido
+        self.assertIn("São Paulo – SP", body)
+        data = json.loads(self.get("/api/vagas?uf=PE")[2])
+        self.assertEqual((data["total"], data["items"][0]["city"], data["items"][0]["uf"]), (1, "Recife", "PE"))
+    def test_search_finds_state_name_without_accent(self):
+        self.assertIn("Engenheiro de Dados", self.get("/?q=sao+paulo")[2])
+    test_home_lists_only_tech_and_escapes_html = test_accent_insensitive_search_and_filters = test_new_badge_only_for_post_baseline = None
+    test_json_feed_detail_and_404 = test_methods_and_sql_injection_attempts = test_health_and_companies = test_stale_postings_hidden = None
+
+class Browser:
+    """Cliente mínimo com jar de cookies, sem seguir redirecionamentos."""
+    def __init__(self, base, origin=True):
+        self.base, self.cookies, self.origin = base, {}, origin
+    def request(self, method, path, form=None, headers=None):
+        import http.client
+        from urllib.parse import urlencode, urlsplit
+        host = urlsplit(self.base)
+        conn = http.client.HTTPConnection(host.hostname, host.port, timeout=5)
+        hdr = dict(headers or {})
+        if self.cookies:
+            hdr["Cookie"] = "; ".join(f"{k}={v}" for k, v in self.cookies.items())
+        body = None
+        if form is not None:
+            body = urlencode(form)
+            hdr["Content-Type"] = "application/x-www-form-urlencoded"
+            if self.origin:
+                hdr.setdefault("Origin", self.base)
+        conn.request(method, path, body=body, headers=hdr)
+        r = conn.getresponse()
+        data = r.read().decode("utf-8", "replace")
+        for h, v in r.getheaders():
+            if h.lower() == "set-cookie":
+                name, _, rest = v.partition("=")
+                value = rest.split(";")[0]
+                if "Max-Age=0" in v:
+                    self.cookies.pop(name, None)
+                else:
+                    self.cookies[name] = value
+        conn.close()
+        return r.status, r, data
+    def csrf(self, path):
+        import re
+        return re.search(r'name="csrf" value="([^"]+)"', self.request("GET", path)[2]).group(1)
+
+class AccountFlowTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.path = str(Path(cls.tmp.name) / "t.sqlite3")
+        seed(cls.path)
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), jfsite.handler(cls.path, per_minute=10000, users_db=str(Path(cls.tmp.name) / "u.sqlite3"), secure_cookies=False, register_per_hour=1000))
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.base = f"http://127.0.0.1:{cls.server.server_port}"
+        db = sqlite3.connect(cls.path); cls.job_id = db.execute("SELECT id FROM postings WHERE ext_id='1'").fetchone()[0]; db.close()
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown(); cls.server.server_close(); cls.tmp.cleanup()
+
+    def signup(self, email, password="senha-bem-longa-1"):
+        b = Browser(self.base)
+        st, r, body = b.request("POST", "/cadastro", {"csrf": b.csrf("/cadastro"), "email": email, "password": password, "aceito": "1"})
+        return b, st, body
+
+    def test_register_shows_recovery_code_once_and_sets_safe_cookie(self):
+        b, st, body = self.signup("novo@example.com")
+        self.assertEqual(st, 200)
+        self.assertRegex(body, r"[A-Z2-7]{6}-[A-Z2-7]{6}-[A-Z2-7]{6}-[A-Z2-7]{6}")
+        self.assertIn("jf_session", b.cookies)
+        st, r, _ = b.request("POST", "/cadastro", {"csrf": b.csrf("/conta") if False else "x", "email": "a@a.com"})
+        self.assertEqual(st, 403)
+
+    def test_cookie_flags(self):
+        b = Browser(self.base)
+        _, r, _ = b.request("POST", "/cadastro", {"csrf": b.csrf("/cadastro"), "email": "flags@example.com", "password": "senha-bem-longa-1", "aceito": "1"})
+        cookie = r.getheader("Set-Cookie")
+        self.assertIn("HttpOnly", cookie); self.assertIn("SameSite=Lax", cookie)
+        secure = ThreadingHTTPServer(("127.0.0.1", 0), jfsite.handler(self.path, users_db=str(Path(self.tmp.name) / "u2.sqlite3")))
+        threading.Thread(target=secure.serve_forever, daemon=True).start()
+        try:
+            sb = Browser(f"http://127.0.0.1:{secure.server_port}")
+            _, r, _ = sb.request("POST", "/cadastro", {"csrf": sb.csrf("/cadastro"), "email": "s@example.com", "password": "senha-bem-longa-1", "aceito": "1"})
+            self.assertIn("Secure", r.getheader("Set-Cookie"))
+        finally:
+            secure.shutdown(); secure.server_close()
+
+    def test_validation_errors_and_terms(self):
+        b = Browser(self.base)
+        f = lambda **kw: {"csrf": b.csrf("/cadastro"), "email": "v@example.com", "password": "senha-bem-longa-1", "aceito": "1", **kw}
+        self.assertIn("pelo menos", b.request("POST", "/cadastro", f(password="curta"))[2])
+        self.assertIn("e-mail válido", b.request("POST", "/cadastro", f(email="xx"))[2])
+        self.assertIn("aceitar a política", b.request("POST", "/cadastro", f(aceito=""))[2])
+        self.assertNotIn("jf_session", b.cookies)
+        b2, st, _ = self.signup("dup@example.com")
+        self.assertIn("já está cadastrado", self.signup("DUP@example.com")[2])
+
+    def test_login_logout_and_open_redirect_protection(self):
+        self.signup("login@example.com")
+        b = Browser(self.base)
+        st, r, body = b.request("POST", "/entrar", {"csrf": b.csrf("/entrar"), "email": "login@example.com", "password": "errada-errada-1"})
+        self.assertEqual(st, 401); self.assertIn("incorretos", body); self.assertNotIn("jf_session", b.cookies)
+        st, r, _ = b.request("POST", "/entrar", {"csrf": b.csrf("/entrar"), "email": "login@example.com", "password": "senha-bem-longa-1", "next": "//evil.com/x"})
+        self.assertEqual((st, r.getheader("Location")), (303, "/"))
+        self.assertEqual(b.request("GET", "/conta")[0], 200)
+        st, r, _ = b.request("POST", "/sair", {"csrf": b.csrf("/")})
+        self.assertEqual(st, 303); self.assertNotIn("jf_session", b.cookies)
+        st, r, _ = b.request("GET", "/conta")
+        self.assertEqual((st, r.getheader("Location")), (303, "/entrar?next=%2Fconta"))
+
+    def test_csrf_and_origin_enforced(self):
+        b, _, _ = self.signup("csrf@example.com")
+        self.assertEqual(b.request("POST", "/sair", {"csrf": "forjado"})[0], 403)
+        self.assertEqual(b.request("POST", "/sair", {"csrf": b.csrf("/")}, headers={"Origin": "https://evil.example"})[0], 403)
+        self.assertEqual(b.request("POST", "/sair", {"csrf": b.csrf("/")}, headers={"Sec-Fetch-Site": "cross-site"})[0], 403)
+        self.assertIn("jf_session", b.cookies)                       # nada disso derrubou a sessão
+        # token de outra sessão não vale
+        other, _, _ = self.signup("csrf2@example.com")
+        self.assertEqual(b.request("POST", "/sair", {"csrf": other.csrf("/")})[0], 403)
+
+    def test_history_click_applied_and_privacy_between_users(self):
+        a, _, _ = self.signup("hist@example.com")
+        self.assertIn("0 resultado" if False else "Nada por aqui", a.request("GET", "/conta")[2])
+        a.request("GET", f"/vaga/{self.job_id}")
+        st, r, _ = a.request("GET", f"/ir/{self.job_id}")
+        self.assertEqual(st, 302); self.assertTrue(r.getheader("Location").startswith("https://job-boards.greenhouse.io/"))
+        self.assertEqual(r.getheader("Cache-Control"), "no-store")
+        body = a.request("GET", "/conta")[2]
+        self.assertIn("Engenheiro de Dados", body); self.assertIn("abriu no site da empresa", body); self.assertIn("Ainda aberta", body)
+        self.assertIn("Você já viu", a.request("GET", "/")[2])
+        # marcar candidatura
+        st, r, _ = a.request("POST", f"/vaga/{self.job_id}/candidatura", {"csrf": a.csrf("/"), "marcar": "1"})
+        self.assertEqual((st, r.getheader("Location")), (303, f"/vaga/{self.job_id}"))
+        self.assertIn("Você marcou que se candidatou", a.request("GET", f"/vaga/{self.job_id}")[2])
+        self.assertIn("Engenheiro de Dados", a.request("GET", "/conta?aba=candidaturas")[2])
+        # outro usuário não vê nada
+        b, _, _ = self.signup("hist2@example.com")
+        self.assertIn("Nada por aqui", b.request("GET", "/conta")[2])
+        self.assertNotIn("Você já viu", b.request("GET", "/")[2])
+        # anônimo: /ir redireciona sem registrar e sem erro
+        anon = Browser(self.base)
+        self.assertEqual(anon.request("GET", f"/ir/{self.job_id}")[0], 302)
+        self.assertEqual(anon.request("GET", "/ir/999999")[0], 404)
+        self.assertEqual(anon.request("POST", f"/vaga/{self.job_id}/candidatura", {"csrf": anon.csrf("/entrar"), "marcar": "1"})[0], 303)
+
+    def test_no_cache_leak_between_users(self):
+        anon = Browser(self.base)
+        first = anon.request("GET", f"/vaga/{self.job_id}")[2]
+        self.assertIn("Crie uma conta gratuita", first)
+        user, _, _ = self.signup("cache@example.com")
+        mine = user.request("GET", f"/vaga/{self.job_id}")[2]
+        self.assertIn("Você viu esta vaga", mine)
+        self.assertNotIn("cache@example.com", anon.request("GET", f"/vaga/{self.job_id}")[2])
+        self.assertNotIn("Você viu esta vaga", anon.request("GET", f"/vaga/{self.job_id}")[2])
+        _, r, _ = user.request("GET", "/")
+        self.assertEqual(r.getheader("Cache-Control"), "no-store")
+        _, r, _ = anon.request("GET", "/sobre")
+        self.assertEqual(r.getheader("Cache-Control"), "public, max-age=60")
+
+    def test_recovery_flow(self):
+        import re
+        b, _, body = self.signup("rec@example.com")
+        code = re.search(r"[A-Z2-7]{6}-[A-Z2-7]{6}-[A-Z2-7]{6}-[A-Z2-7]{6}", body).group(0)
+        c = Browser(self.base)
+        bad = c.request("POST", "/recuperar", {"csrf": c.csrf("/recuperar"), "email": "rec@example.com", "code": "AAAAAA-AAAAAA-AAAAAA-AAAAAA", "password": "nova-senha-longa-9"})
+        self.assertEqual(bad[0], 400); self.assertNotIn("jf_session", c.cookies)
+        ok = c.request("POST", "/recuperar", {"csrf": c.csrf("/recuperar"), "email": "rec@example.com", "code": code, "password": "nova-senha-longa-9"})
+        self.assertEqual(ok[0], 200); self.assertIn("jf_session", c.cookies)
+        self.assertEqual(b.request("GET", "/conta")[0], 303)         # sessão antiga foi derrubada
+        d = Browser(self.base)
+        self.assertEqual(d.request("POST", "/entrar", {"csrf": d.csrf("/entrar"), "email": "rec@example.com", "password": "nova-senha-longa-9"})[0], 303)
+
+    def test_export_and_delete_account(self):
+        b, _, _ = self.signup("del@example.com")
+        b.request("GET", f"/vaga/{self.job_id}")
+        st, r, data = b.request("GET", "/conta/exportar")
+        dump = json.loads(data)
+        self.assertEqual(dump["conta"]["email"], "del@example.com"); self.assertEqual(len(dump["historico"]), 1)
+        self.assertIn("attachment", r.getheader("Content-Disposition")); self.assertNotIn("pw_hash", data)
+        self.assertEqual(b.request("POST", "/conta/excluir", {"csrf": b.csrf("/"), "password": "errada-errada-1"})[0], 403)
+        self.assertEqual(b.request("GET", "/conta")[0], 200)
+        st, _, body = b.request("POST", "/conta/excluir", {"csrf": b.csrf("/"), "password": "senha-bem-longa-1"})
+        self.assertEqual(st, 200); self.assertIn("Conta excluída", body)
+        c = Browser(self.base)
+        self.assertEqual(c.request("POST", "/entrar", {"csrf": c.csrf("/entrar"), "email": "del@example.com", "password": "senha-bem-longa-1"})[0], 401)
+
+    def test_brute_force_is_throttled(self):
+        self.signup("brute@example.com")
+        b = Browser(self.base)
+        codes = [b.request("POST", "/entrar", {"csrf": b.csrf("/entrar"), "email": "brute@example.com", "password": f"chute-errado-{i}"})[0] for i in range(10)]
+        self.assertEqual(codes[:8], [401] * 8)
+        self.assertEqual(codes[8:], [429, 429])
+        # mesmo com a senha certa, a conta fica bloqueada durante a janela
+        self.assertEqual(b.request("POST", "/entrar", {"csrf": b.csrf("/entrar"), "email": "brute@example.com", "password": "senha-bem-longa-1"})[0], 429)
+
+    def test_signup_is_rate_limited_per_ip(self):
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), jfsite.handler(self.path, users_db=str(Path(self.tmp.name) / "u3.sqlite3"), secure_cookies=False, register_per_hour=2))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            codes = []
+            for i in range(4):
+                b = Browser(f"http://127.0.0.1:{srv.server_port}")
+                codes.append(b.request("POST", "/cadastro", {"csrf": b.csrf("/cadastro"), "email": f"r{i}@example.com", "password": "senha-bem-longa-1", "aceito": "1"})[0])
+            self.assertEqual(codes, [200, 200, 429, 429])
+        finally:
+            srv.shutdown(); srv.server_close()
+
+    def test_accounts_disabled_means_no_account_routes(self):
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), jfsite.handler(self.path))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            b = Browser(f"http://127.0.0.1:{srv.server_port}")
+            for path in ("/entrar", "/cadastro", "/conta"):
+                self.assertEqual(b.request("GET", path)[0], 404)
+            self.assertEqual(b.request("POST", "/entrar", {"csrf": "x"})[0], 405)
+            self.assertNotIn("Entrar", b.request("GET", "/")[2])
+        finally:
+            srv.shutdown(); srv.server_close()

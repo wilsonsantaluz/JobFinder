@@ -111,7 +111,7 @@ HTML renderizado no servidor + **CSS puro** (`site.css`, tema claro/escuro autom
 
 ### Qualidade
 
-`unittest` (57 testes, execução em < 3 s), com cliente HTTP falso para simular APIs, redes lentas, 404/429/5xx, páginas vazias e HTML malicioso. Os testes rodam **durante o `docker build`**: imagem que não passa nos testes não é gerada.
+`unittest` (80 testes, execução em ~10 s; a maior parte é o hash scrypt dos testes de conta), com cliente HTTP falso para simular APIs, redes lentas, 404/429/5xx, páginas vazias e HTML malicioso. Os testes rodam **durante o `docker build`**: imagem que não passa nos testes não é gerada.
 
 ---
 
@@ -123,7 +123,8 @@ company_discovery.py  Descoberta de empresas, links de carreira, JSON-LD, prote�
 catalog_service.py    Serviço contínuo: fila SQLite, adaptadores de diretórios, ciclo (catálogo + vagas)
 ats.py                Adaptadores de ATS, frescor/encerramento, sondagem automática de boards
 taxonomy.py           Classificação determinística (tecnologia?, área, nível, modalidade, país, tags)
-publicsite.py         Site público de busca + API JSON + feed Atom (somente leitura)
+publicsite.py         Site público: busca, filtros por estado/cidade, contas, histórico, API JSON, feed Atom
+accounts.py           Contas, sessões, CSRF, recuperação, histórico de vagas (users.sqlite3)
 site.css              Estilos do site público
 dashboard.py / .css   Painel interno de operação (somente leitura)
 discovery_sources.json  Diretórios setoriais e empresas iniciais
@@ -131,7 +132,7 @@ ats_seeds.json        57 boards de ATS verificados ao vivo
 companies.json        Catálogo inicial do coletor legado
 
 tools/probe_seeds.py  Sonda slugs conhecidos nos ATS e gera ats_seeds.json
-tests/                57 testes unitários e de integração
+tests/                80 testes unitários e de integração
 
 Dockerfile            Imagem única (testes no build)
 docker-compose.yml    catalog · dashboard · site · auth(Caddy) · cloudflared · runner
@@ -203,6 +204,8 @@ SQLite único (`/var/lib/jobfinder/jobfinder.sqlite3` no container). Migração 
 | `ats_boards` | Boards monitorados: estado (`new/active/empty/error/gone`), última leitura, falhas, origem |
 | **`postings`** | **Vagas normalizadas**: empresa, título, local, país, modalidade, área, nível, tags, datas, status, texto de busca sem acento |
 | `ats_probes` | Controle da sondagem de boards por empresa |
+
+Banco **`users.sqlite3`** (somente o container `site` grava): `users`, `sessions` (hash do token), `visits` (histórico com cópia do título/empresa, para sobreviver a vagas removidas), `meta` (segredo CSRF).
 | `jobs`, `scans` | Histórico do coletor Greenhouse legado (v0.1) |
 
 `postings` é única por `(ats, board, ext_id)`. O arquivo `.sqlite3` **não é versionado**.
@@ -235,8 +238,39 @@ SQLite único (`/var/lib/jobfinder/jobfinder.sqlite3` no container). Migração 
 | `/api/vagas` | JSON paginado com os mesmos filtros (`q, familia, nivel, modo, pais, empresa, periodo, ordem, page`) |
 | `/feed.xml` | Atom das vagas mais recentes (aceita os mesmos filtros) |
 | `/health` | Saúde (consulta o banco) |
+| `/cadastro` `/entrar` `/recuperar` `/sair` | Contas (opcional; ligadas com `--users-db`) |
+| `/conta` | Histórico de vagas, aba "Candidaturas marcadas", exportar (`/conta/exportar`) e excluir conta |
+| `/ir/<id>` | Redireciona para a vaga oficial e, se logado, registra "abriu no site da empresa" |
+| `/privacidade` | Política de privacidade e termos (LGPD) |
 
-Proteções: limite de **120 req/min por IP** (usa `CF-Connecting-IP` com `--trust-proxy`), resposta `429` com `Retry-After`, cache em memória de 30 s, consultas parametrizadas (nenhuma entrada vira SQL), `LIKE` com escape de `%` e `_`.
+### Filtros por estado e cidade
+
+Cada vaga brasileira tem `city`, `city_key` (sem acento) e `uf`, extraídos do texto de localização (`taxonomy.parse_place`: "Campinas, São Paulo, Brasil", "Recife - PE", "Brazil (São Paulo - Hybrid)", "Mairiporã/SP"…). Quando só há a cidade de uma capital ou polo conhecido, a UF é inferida. O filtro **Estado** lista as UFs com contagem; ao escolher uma UF, o filtro **Cidade** lista as cidades daquele estado. Vagas remotas sem cidade não entram nesses filtros. Bancos antigos são migrados automaticamente (`ALTER TABLE` + preenchimento retroativo).
+
+### Contas e histórico (opcional e gratuito)
+
+Navegar e buscar **não exige conta nem cookie**. Quem cria conta ganha:
+
+- **Histórico** das vagas que viu, com marcação "Você já viu" nas listas e se a vaga continua aberta ("Ainda aberta" / "Provavelmente encerrada");
+- registro automático de **"abriu no site da empresa"** (o botão passa por `/ir/<id>`);
+- botão **"Marquei que me candidatei"**, uma marcação manual do usuário (o JobFinder não tem como saber se houve inscrição);
+- **exportar meus dados** (JSON) e **excluir conta** (apaga tudo, definitivamente).
+
+Segurança das contas (`accounts.py`, só biblioteca padrão):
+
+| Aspecto | Implementação |
+|---|---|
+| Senha | scrypt (n=2¹⁴, r=8, p=1), sal aleatório, comparação em tempo constante; mínimo de 10 caracteres, bloqueio de senhas triviais; hash fictício para igualar o tempo quando o e-mail não existe |
+| Sessão | Token de 256 bits; só o SHA-256 fica no banco; cookie `HttpOnly`, `Secure`, `SameSite=Lax`, 30 dias |
+| CSRF | Token HMAC em todo POST (por sessão para logados; assinado e com validade de 6 h para formulários anônimos) + verificação de `Origin`/`Sec-Fetch-Site` |
+| Força bruta | Login: 8 tentativas/15 min por e-mail e 15/10 min por IP; cadastro: 10/h por IP; recuperação: 5/h por e-mail e 8/h por IP |
+| Recuperação sem e-mail | Código aleatório de 120 bits mostrado **uma única vez**; só o hash é guardado; ao usar, o código gira e as sessões antigas caem |
+| Privacidade | Só e-mail, hash da senha, hash do código e histórico. Sem rastreadores. Páginas de usuário nunca são cacheadas (`no-store`, `Vary: Cookie`) |
+| Redirecionamento | `next` só aceita caminhos internos (sem `//`, sem URL externa) |
+
+Limitações assumidas: **o e-mail não é verificado** (o sistema não envia e-mails) e quem perder o código de recuperação perde a conta. Dados em `users.sqlite3`, **separado** do banco de vagas, gravado apenas pelo container `site`.
+
+Proteções gerais: limite de **120 req/min por IP** (usa `CF-Connecting-IP` com `--trust-proxy`), resposta `429` com `Retry-After`, cache em memória de 30 s, consultas parametrizadas (nenhuma entrada vira SQL), `LIKE` com escape de `%` e `_`.
 
 O **painel interno** (`dashboard.py`, porta `18765`) mostra operação: empresas, carreiras, vagas, boards de ATS, fila e ciclos. Ele **nunca** deve ser exposto sem autenticação.
 
@@ -293,7 +327,7 @@ python -m unittest discover -s tests -v
 | Serviço | Função | Exposição |
 |---|---|---|
 | `catalog` | Único gravador: descoberta, ATS, sondagem (`mem_limit 512m`) | nenhuma |
-| `site` | Site público (`mem_limit 256m`) | rede interna do compose |
+| `site` | Site público e contas (`mem_limit 256m`; escreve `users.sqlite3`) | rede interna do compose |
 | `dashboard` | Painel interno + encaminhador TCP | `127.0.0.1:18765` do host |
 | `auth` (perfil `tunnel`) | Caddy: roteia por hostname e exige senha | rede interna |
 | `cloudflared` (perfil `tunnel`) | Cloudflare Tunnel até o Caddy | saída para a Cloudflare |
@@ -314,7 +348,7 @@ Modelos sem segredos em `deploy/edge/`. O túnel é criado com `cloudflared tunn
 
 `.github/workflows/deploy.yml` roda **somente em push na `main`** (nunca em pull request), no runner `[self-hosted, jobfinder]`:
 
-1. `docker compose build` — executa os 57 testes dentro do build;
+1. `docker compose build` — executa os 80 testes dentro do build;
 2. `docker compose up -d catalog dashboard site` — recria só o que mudou, **preservando o volume do SQLite**;
 3. Health check de painel e site; falha com logs se não responderem.
 
@@ -328,10 +362,11 @@ Os serviços de borda (`auth`, `cloudflared`) e o próprio runner não são recr
 
 ### Backup
 
-Não copie apenas o arquivo `.sqlite3` com o WAL ativo. Use a API de backup do SQLite:
+O que guardar: `jobfinder.sqlite3` (vagas, reconstruível pela coleta) e **`users.sqlite3` (contas e histórico, insubstituível)**. Não copie apenas o arquivo `.sqlite3` com o WAL ativo. Use a API de backup do SQLite:
 
 ```bash
-docker compose exec catalog python -c "import sqlite3;s=sqlite3.connect('/var/lib/jobfinder/jobfinder.sqlite3');d=sqlite3.connect('/var/lib/jobfinder/backup.sqlite3');s.backup(d)"
+docker compose exec site python -c "import sqlite3;s=sqlite3.connect('/var/lib/jobfinder/users.sqlite3');d=sqlite3.connect('/var/lib/jobfinder/users.backup.sqlite3');s.backup(d)"
+docker compose exec catalog python -c "import sqlite3;s=sqlite3.connect('/var/lib/jobfinder/jobfinder.sqlite3');d=sqlite3.connect('/var/lib/jobfinder/jobfinder.backup.sqlite3');s.backup(d)"
 ```
 
 ---
@@ -356,7 +391,8 @@ docker compose exec catalog python -c "import sqlite3;s=sqlite3.connect('/var/li
 | Outros ATS (Teamtailor, Pinpoint, BambooHR, Workday…) | Sem API pública simples; entram sob demanda via novo adaptador |
 | Sondagem de boards por nome de empresa | Lenta e conservadora; hoje a cobertura vem sobretudo das sementes e dos links de carreira |
 | Descrição completa da vaga | Guarda só um resumo (até 3.000 caracteres) quando a fonte entrega |
-| Contas de usuário, perfis, alertas e favoritos | **Próxima etapa** planejada |
+| Verificação de e-mail e recuperação por e-mail | Não há envio de e-mail (exigiria SMTP/serviço externo); a recuperação usa código |
+| Alertas por e-mail, favoritos, perfil profissional | Próxima etapa planejada |
 | Abertura do site ao público | Pronta; falta remover a senha do hostname público |
 
 ---
@@ -369,6 +405,7 @@ docker compose exec catalog python -c "import sqlite3;s=sqlite3.connect('/var/li
 | v0.2 | Descoberta *company-first*: catálogo SQLite, evidências, JSON-LD |
 | v0.3 | Serviço contínuo com fila, leases e adaptadores ACATE/ASSESPRO-BA |
 | v0.4 | Painel somente leitura, fonte ABRAMAN, instalação via systemd |
-| **v0.5** | **Busca pública de vagas de tecnologia**: 7 ATS, taxonomia, frescor, site e API, containers, túnel Cloudflare e deploy contínuo |
+| v0.5 | Busca pública de vagas de tecnologia: 7 ATS, taxonomia, frescor, site e API, containers, túnel Cloudflare e deploy contínuo |
+| **v0.6** | **Contas gratuitas e histórico de vagas, filtros por estado e cidade**, páginas de privacidade (LGPD), exportação e exclusão de dados |
 
 Documentos de apoio: [deploy/README.md](deploy/README.md) (instalação systemd) e [CODEX_PROMPT.md](CODEX_PROMPT.md) (diretrizes históricas de evolução).

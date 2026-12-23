@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS postings (
  posted_at REAL, first_seen REAL NOT NULL, last_seen REAL NOT NULL, closed_at REAL,
  status TEXT NOT NULL DEFAULT 'open', baseline INTEGER NOT NULL DEFAULT 0,
  search TEXT NOT NULL DEFAULT '',
+ city TEXT NOT NULL DEFAULT '', city_key TEXT NOT NULL DEFAULT '', uf TEXT NOT NULL DEFAULT '',
  UNIQUE(ats,board,ext_id)
 );
 CREATE INDEX IF NOT EXISTS idx_postings_open ON postings(status,last_seen);
@@ -208,12 +209,15 @@ PROBE_ORDER = ("greenhouse", "lever", "ashby", "gupy", "smartrecruiters", "worka
 def classify(job):
     title, dept = job["title"], job["department"]
     remote = taxonomy.remote_kind(job["location"], title, flag=job["flag"], workplace=job["workplace"])
-    return {**job, "country": taxonomy.country_of(job["location"], job["country_hint"]), "remote": remote,
+    country = taxonomy.country_of(job["location"], job["country_hint"])
+    city, uf = taxonomy.parse_place(job["location"], country)
+    return {**job, "country": country, "city": city, "uf": uf, "remote": remote,
             "family": taxonomy.family(title, dept), "seniority": taxonomy.seniority(title),
             "tags": taxonomy.tags(title, job["description"])}
 
 def search_text(company, j):
-    return taxonomy.norm(" ".join((j["title"], company, j["location"], j["department"], j["tags"], j["description"][:600])))
+    uf_name = taxonomy.BR_STATES.get(j.get("uf", ""), "")
+    return taxonomy.norm(" ".join((j["title"], company, j["location"], j.get("uf", ""), uf_name, j["department"], j["tags"], j["description"][:600])))
 
 def tech_jobs(raw):
     result = []
@@ -226,7 +230,20 @@ def tech_jobs(raw):
 
 # ----------------------------------------------------------------- persistência
 def ensure_schema(db):
+    """Cria tabelas e migra bancos antigos (colunas de local) sem perder dados."""
     db.executescript(SCHEMA_ATS)
+    cols = {r[1] for r in db.execute("PRAGMA table_info(postings)")}
+    migrated = False
+    for col in ("city", "city_key", "uf"):
+        if col not in cols:
+            db.execute(f"ALTER TABLE postings ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
+            migrated = True
+    if migrated:
+        with db:
+            for row in db.execute("SELECT id,location FROM postings WHERE country='BR'").fetchall():
+                city, uf = taxonomy.parse_place(row[1], "BR")
+                db.execute("UPDATE postings SET city=?,city_key=?,uf=? WHERE id=?", (city, taxonomy.norm(city), uf, row[0]))
+    db.executescript("CREATE INDEX IF NOT EXISTS idx_postings_uf ON postings(uf,city_key,status);")
 
 def add_board(db, ats, board, company, domain=None, source="seed", now=None):
     if ats not in ADAPTERS or not SLUG.match(board or ""):
@@ -275,20 +292,21 @@ def scan_board(db, client, board_row, clock=time.time):
             current = db.execute("SELECT id,status FROM postings WHERE ats=? AND board=? AND ext_id=?", (ats, board, j["ext_id"])).fetchone()
             if current is None:
                 db.execute("""INSERT INTO postings(ats,board,ext_id,company,domain,title,location,country,remote,url,department,
-                    description,family,seniority,tags,posted_at,first_seen,last_seen,status,baseline,search)
-                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'open',?,?)""",
+                    description,family,seniority,tags,posted_at,first_seen,last_seen,status,baseline,search,city,city_key,uf)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'open',?,?,?,?,?)""",
                     (ats, board, j["ext_id"], board_row["company"], board_row["domain"], j["title"][:300], j["location"][:300],
                      j["country"], j["remote"], j["url"], j["department"][:200], j["description"], j["family"], j["seniority"],
-                     j["tags"], j["posted"], now, now, int(baseline), search_text(board_row["company"], j)))
+                     j["tags"], j["posted"], now, now, int(baseline), search_text(board_row["company"], j),
+                     j["city"], taxonomy.norm(j["city"]), j["uf"]))
                 new += 1
             else:
                 if current["status"] == "closed":
                     reopened += 1
                 db.execute("""UPDATE postings SET title=?,location=?,country=?,remote=?,url=?,department=?,description=?,family=?,
-                    seniority=?,tags=?,posted_at=COALESCE(?,posted_at),last_seen=?,status='open',closed_at=NULL,company=?,search=? WHERE id=?""",
+                    seniority=?,tags=?,posted_at=COALESCE(?,posted_at),last_seen=?,status='open',closed_at=NULL,company=?,search=?,city=?,city_key=?,uf=? WHERE id=?""",
                     (j["title"][:300], j["location"][:300], j["country"], j["remote"], j["url"], j["department"][:200],
                      j["description"], j["family"], j["seniority"], j["tags"], j["posted"], now, board_row["company"],
-                     search_text(board_row["company"], j), current["id"]))
+                     search_text(board_row["company"], j), j["city"], taxonomy.norm(j["city"]), j["uf"], current["id"]))
         prev_open = db.execute("SELECT count(*) FROM postings WHERE ats=? AND board=? AND status='open'", (ats, board)).fetchone()[0] - new - reopened
         streak = board_row["empty_streak"]
         if not raw and prev_open > 0:
