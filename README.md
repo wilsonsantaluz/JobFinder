@@ -1,127 +1,374 @@
 # JobFinder
 
-Crawler de vagas diretamente nos canais de contratação de empresas, com validação conservadora e histórico persistente. O objetivo é não gerar currículos para anúncios fechados ou falsamente classificados como ativos.
+Mecanismo de busca de **vagas de tecnologia** (desenvolvimento, dados, IA, DevOps/SRE, segurança, QA, arquitetura e liderança técnica) que lê diretamente os canais oficiais de contratação das empresas, mantém o frescor das vagas e as expõe em um site público de busca.
 
-## Crawler de vagas v0.1
+> Princípio central: **uma vaga só é "aberta" se a fonte oficial a listou na última leitura bem-sucedida.** Falha de rede, página dinâmica ou lista parcial nunca encerram nem confirmam nada por suposição.
 
-- Python 3.11+, biblioteca padrão, SQLite; sem dependências externas.
-- Catálogo editável de três empregadores identificados. Adaptador Greenhouse usa a [Job Board API pública](https://docs.greenhouse.io/job-board); a lista de vagas é consultada em cada execução e não depende de motores de busca.
-- Validação de cada candidata por detalhe da API e página de candidatura. Mensagem de encerramento prevalece sobre qualquer formulário. HTTP 404/410 é sinal de indisponibilidade; falhas de acesso, páginas JavaScript e formulários não detectados ficam **uncertain**, nunca confirmados por suposição. Mesmo confirmed é evidência observacional, não garantia de que o empregador ainda contrata.
-- Identificação de cargos generalistas, histórico por empresa+ID, data de observação, deduplicação e relatório JSON. Se a listagem oficial completa não contém uma vaga anterior, ela fica not_listed. Falhas de rede não encerram vagas em massa.
-- Domínios excluídos: Gupy, BairesDev, Jobol e Sólides, inclusive redirecionamentos detectados. Requisições espaçadas, robots.txt respeitado para páginas HTML.
-- Nenhuma candidatura é enviada, nenhum dado pessoal é necessário, nenhum login ou captcha é automatizado.
+- **Público-alvo:** profissionais de tecnologia que procuram vaga no dia a dia, sob qualquer título (programador, engenheiro de software, arquiteto de IA…).
+- **Stack em uma linha:** Python 3.12 (apenas biblioteca padrão) + SQLite + Docker Compose + Caddy + Cloudflare Tunnel + GitHub Actions com runner self-hosted.
+- **Dependências externas de runtime:** nenhuma. Nem `pip install`.
 
-## Executar (Windows/PowerShell ou Linux)
+---
 
-    python jobfinder.py
-    python -m unittest discover -s tests -v
+## Sumário
 
-O comando cria jobfinder.sqlite3 e report.json no diretório atual. Use --catalog para outro catálogo, --db para outro banco, --report para outro destino. --max-checks 5 é útil para teste rápido; o padrão não limita o número de anúncios.
+1. [Arquitetura](#arquitetura)
+2. [Tecnologias](#tecnologias)
+3. [Estrutura do repositório](#estrutura-do-repositório)
+4. [Como a coleta funciona](#como-a-coleta-funciona)
+5. [Frescor das vagas](#frescor-das-vagas)
+6. [Modelo de dados](#modelo-de-dados)
+7. [Classificação (taxonomia)](#classificação-taxonomia)
+8. [Site público e API](#site-público-e-api)
+9. [Executar localmente](#executar-localmente)
+10. [Testes](#testes)
+11. [Produção: containers, túnel e deploy contínuo](#produção-containers-túnel-e-deploy-contínuo)
+12. [Segurança e conformidade de coleta](#segurança-e-conformidade-de-coleta)
+13. [Limitações conhecidas e roteiro](#limitações-conhecidas-e-roteiro)
+14. [Histórico de versões](#histórico-de-versões)
 
-O relatório distingue confirmed, uncertain, closed_or_not_listed e stale (histórico de fonte não consultada com sucesso nesta rodada). Cargos e localização são pré-filtros, não seleção de aderência profissional. Confirme modalidade e país antes de agir. O protótipo não executa JavaScript; não confunda uncertain com encerrada.
+---
 
-## Evolução
+## Arquitetura
 
-Leia CODEX_PROMPT.md para evolução por etapas. Não publique currículos, credenciais, configurações pessoais ou dados de candidatura no repositório público. Mantenha os arquivos locais em private/ ou fora do projeto.
+```mermaid
+flowchart LR
+    subgraph Fontes públicas
+      D[Diretórios de empresas<br/>ABFintechs · ACATE · ASSESPRO-BA · ABRAMAN]
+      S[Sites das empresas<br/>páginas de carreira]
+      A[ATS: Greenhouse · Lever · Ashby<br/>SmartRecruiters · Workable · Recruitee · Gupy]
+    end
 
+    subgraph Container catalog
+      Q[catalog_service<br/>fila SQLite com lease]
+      DISC[company_discovery<br/>descoberta de empresas e carreiras]
+      ATS[ats.py<br/>adaptadores · frescor · sondagem]
+      TAX[taxonomy.py<br/>classificação]
+    end
 
-## CompanyDiscovery v0.2 — empresas antes de vagas
+    DB[(SQLite WAL<br/>volume jobfinder-data)]
 
-O novo módulo importa 32 empresas iniciais com evidência de origem (ABFintechs e sites institucionais de ERP, WMS e agronegócio). O catálogo inicial não significa que elas estão contratando. O adaptador de associados ABFintechs extrai somente links explicitamente rotulados como sites de empresas, em português ou inglês, e amplia o catálogo automaticamente. A versão 0.3 acrescenta o adaptador de paginação/perfis ACATE e o de tabela ASSESPRO-BA. Consulte o serviço contínuo abaixo.
+    subgraph Leitura
+      SITE[publicsite.py<br/>site público e API]
+      DASH[dashboard.py<br/>painel interno]
+    end
 
-```bash
-python company_discovery.py --limit 30 --page-budget 6
-python company_discovery.py --limit 30 --scan-greenhouse
-python -m unittest discover -s tests -v
+    D --> Q --> DISC --> DB
+    S --> DISC
+    DISC -->|links de carreira| ATS
+    A --> ATS --> TAX --> DB
+    DB --> SITE & DASH
+
+    SITE & DASH --> CADDY[Caddy<br/>roteamento por host + senha]
+    CADDY --> CF[cloudflared<br/>Cloudflare Tunnel]
+    CF --> NET((Internet<br/>jobfinder.wrluz.com))
 ```
 
-As execuções compartilham jobfinder.sqlite3, preservando as tabelas antigas. Empresas sem visita recente são priorizadas; o orçamento é por rodada, não limite permanente de empresas. O arquivo discovery_report.json apresenta novas empresas, visitas, evidências, erros e vagas JSON-LD desta rodada. O crawler visita o site de cada empregador, identifica links de carreira dentro do domínio e ATS conhecidos; Greenhouse pode ser coletado opcionalmente. Outros ATS são registrados, não processados. Páginas nativas só entram como vagas quando têm JobPosting; validação conservadora, sem interpretar anúncio textual comum como vaga aberta. O HTML estático não substitui Playwright. Nenhum e-mail ou candidatura é enviado.
+Três ideias de projeto sustentam o resto:
 
-### Conhecimento persistente
+1. **Empresa primeiro, vaga depois.** Primeiro se descobre quem são os empregadores (diretórios setoriais), depois onde eles publicam vagas (página de carreira → ATS), e só então se coletam as vagas pela fonte oficial.
+2. **Um único gravador.** Apenas o container `catalog` escreve no SQLite. Site e painel abrem o banco em modo somente leitura (`mode=ro` + `PRAGMA query_only`).
+3. **Determinismo.** Toda classificação é feita por regras e expressões regulares testadas. Não há IA decidindo se uma vaga existe, está aberta ou é de tecnologia.
+
+---
+
+## Tecnologias
+
+### Linguagem e persistência
+
+| Tecnologia | Uso | Por quê |
+|---|---|---|
+| **Python 3.12** (imagem `python:3.12-slim`; código compatível com 3.11+) | Todo o back-end | Zero dependências: `urllib`, `http.server`, `sqlite3`, `html.parser`, `re`, `unittest` |
+| **SQLite** em modo **WAL** | Catálogo, fila, vagas, histórico | Um arquivo, transações ACID, leitura concorrente enquanto o crawler grava |
+| `http.server.ThreadingHTTPServer` | Site público e painel | Superfície mínima; sem framework para atualizar ou corrigir |
+| `html.parser.HTMLParser` | Extração de links, tabelas, JSON-LD e `__NEXT_DATA__` | Parsing tolerante sem BeautifulSoup |
+| `urllib.robotparser` | Respeito ao `robots.txt` | Biblioteca padrão |
+
+### Coleta
+
+| Técnica | Onde |
+|---|---|
+| **APIs públicas JSON** de ATS (Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee) | `ats.py` |
+| **Página pública da empresa** com dados embutidos em `__NEXT_DATA__` (Gupy, `robots.txt` permite a raiz) | `ats.fetch_gupy` |
+| **JSON-LD `JobPosting`** em páginas próprias de carreira | `company_discovery.extract_native` |
+| **Fila persistente** com lease recuperável, retry com backoff exponencial e `Retry-After` | `catalog_service.py` |
+| **Limite por host** (1 req/s), timeout de 20 s, limite de resposta (5 MB; 25 MB para ATS) | `jobfinder.Client` |
+| **Proteção SSRF**: HTTPS obrigatório, sem IP direto, sem porta fora de 443, DNS público validado, sem redirecionamento entre domínios | `company_discovery.DiscoveryClient` |
+
+### Front-end público
+
+HTML renderizado no servidor + **CSS puro** (`site.css`, tema claro/escuro automático via `prefers-color-scheme`). **Sem JavaScript**, sem cookies, sem rastreadores. Cabeçalhos de segurança em toda resposta (`Content-Security-Policy: default-src 'none'`, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer`). Saída 100% escapada.
+
+### Infraestrutura
+
+| Tecnologia | Papel |
+|---|---|
+| **Docker** + **Docker Compose** (perfis `tunnel` e `ci`) | Todo o sistema roda em containers; dados em volumes nomeados |
+| **Caddy 2** (`caddy:2-alpine`) | Proxy reverso: roteia por hostname e aplica `basic_auth` (hash bcrypt) |
+| **Cloudflare Tunnel** (`cloudflared`) | Publica o serviço sem abrir porta no roteador; DNS gerenciado pelo Cloudflare |
+| **GitHub Actions** + **runner self-hosted em container** | Deploy automático a cada push na `main` |
+| Legado: **systemd** (`deploy/install.sh` + units) | Instalação direta em Linux, sem Docker (VPS) |
+
+### Qualidade
+
+`unittest` (57 testes, execução em < 3 s), com cliente HTTP falso para simular APIs, redes lentas, 404/429/5xx, páginas vazias e HTML malicioso. Os testes rodam **durante o `docker build`**: imagem que não passa nos testes não é gerada.
+
+---
+
+## Estrutura do repositório
+
+```
+jobfinder.py          Cliente HTTP seguro, validação conservadora de página, coletor Greenhouse legado
+company_discovery.py  Descoberta de empresas, links de carreira, JSON-LD, proteção SSRF
+catalog_service.py    Serviço contínuo: fila SQLite, adaptadores de diretórios, ciclo (catálogo + vagas)
+ats.py                Adaptadores de ATS, frescor/encerramento, sondagem automática de boards
+taxonomy.py           Classificação determinística (tecnologia?, área, nível, modalidade, país, tags)
+publicsite.py         Site público de busca + API JSON + feed Atom (somente leitura)
+site.css              Estilos do site público
+dashboard.py / .css   Painel interno de operação (somente leitura)
+discovery_sources.json  Diretórios setoriais e empresas iniciais
+ats_seeds.json        57 boards de ATS verificados ao vivo
+companies.json        Catálogo inicial do coletor legado
+
+tools/probe_seeds.py  Sonda slugs conhecidos nos ATS e gera ats_seeds.json
+tests/                57 testes unitários e de integração
+
+Dockerfile            Imagem única (testes no build)
+docker-compose.yml    catalog · dashboard · site · auth(Caddy) · cloudflared · runner
+.github/workflows/deploy.yml   Deploy contínuo
+deploy/docker/forward.py       Encaminhador TCP do painel dentro do container
+deploy/edge/                   Modelos do Caddyfile e do cloudflared (sem segredos)
+deploy/runner/                 Imagem do runner self-hosted do GitHub Actions
+deploy/install.sh + *.service  Instalação alternativa com systemd (Linux, sem Docker)
+```
+
+---
+
+## Como a coleta funciona
+
+O serviço `catalog_service.py run` executa **ciclos** (padrão: a cada 15 min). Cada ciclo faz, nesta ordem:
+
+1. **Diretórios de empresas** (`--tasks`, padrão 20): consome a fila de tarefas dos adaptadores de associações (`member_links`, `member_table`, `heading_members`, `acate_profiles`). Só importa links **explicitamente rotulados** como site do associado; nunca todos os links da página.
+2. **Visita a empresas** (`--visits`, padrão 30): abre o site institucional, procura links de carreira (`trabalhe conosco`, `careers`, `vagas`…) dentro do domínio e em ATS conhecidos, e extrai vagas `JobPosting` em JSON-LD.
+3. **Sincronização de vagas por ATS** (`--boards`, padrão 40): relê os boards vencidos (a cada 6 h), grava novas vagas e encerra as que sumiram.
+4. **Sondagem de boards** (`--probes`, padrão 25): para empresas do catálogo ainda não testadas, tenta slugs prováveis (domínio, nome compacto, nome com hífen) em cada ATS. Só aceita o board se o slug for idêntico ao rótulo do domínio **ou** as URLs das vagas apontarem para o domínio da empresa; isso evita confundir homônimos (ex.: "Arco" educação × "ARCO" construtora). Reteste após 30 dias.
+
+Boards chegam por três origens: `seed` (`ats_seeds.json`), `career_page` (link encontrado no site da empresa) e `probe` (sondagem).
+
+### ATS suportados
+
+| ATS | Fonte | Observação |
+|---|---|---|
+| Greenhouse | `boards-api.greenhouse.io/v1/boards/{b}/jobs` | API oficial documentada |
+| Lever | `api.lever.co/v0/postings/{b}?mode=json` | Traz data de criação e modalidade |
+| Ashby | `api.ashbyhq.com/posting-api/job-board/{b}` | Ignora vagas não listadas |
+| SmartRecruiters | `api.smartrecruiters.com/v1/companies/{b}/postings` | Paginação de 100 |
+| Workable | `apply.workable.com/api/v1/widget/accounts/{b}` | |
+| Recruitee | `{b}.recruitee.com/api/offers/` | Só ofertas publicadas |
+| Gupy | `{b}.gupy.io/` (página pública) | Dados em `__NEXT_DATA__`; "banco de talentos" é descartado |
+
+Adicionar um ATS = uma função `fetch_<nome>(client, board)` que devolve vagas normalizadas, uma linha em `ADAPTERS` e testes com payload de exemplo.
+
+---
+
+## Frescor das vagas
+
+| Regra | Valor |
+|---|---|
+| Releitura de cada board | **6 h** (24 h se a listagem vier vazia) |
+| Vaga encerrada | Só quando a listagem foi lida **com sucesso** e a vaga não aparece mais |
+| Listagem vazia com vagas abertas | Exige **3 leituras seguidas** antes de encerrar (proteção contra resposta degradada) |
+| Falha de rede, timeout, HTTP 5xx, JSON inválido | **Nunca encerra**; marca o board como `error` e reagenda com backoff (até 24 h) |
+| HTTP 429/503 | Respeita `Retry-After` / espera mínima de 30 min |
+| Board com 404/410 | 1ª vez: erro; 2ª vez: `gone` (vagas encerradas, nova tentativa em 7 dias) |
+| Vaga que volta | Reaberta (`closed_at` limpo) |
+| Visibilidade no site | Só vagas **vistas nos últimos 3 dias** |
+| Selo **Nova** | Vaga surgida **depois** da 1ª leitura da empresa e há menos de 48 h (leituras iniciais não inflam o selo) |
+
+Cada vaga guarda `posted_at` (quando a fonte informa), `first_seen`, `last_seen` e `closed_at`. O site exibe "Publicada em …" ou, na falta, "Vista pela 1ª vez há …", e sempre "Verificada há …".
+
+---
+
+## Modelo de dados
+
+SQLite único (`/var/lib/jobfinder/jobfinder.sqlite3` no container). Migração por `CREATE TABLE IF NOT EXISTS` a cada inicialização, sem apagar dados.
 
 | Tabela | Conteúdo |
 |---|---|
-| companies | Identidade candidata, domínio, origem setorial, última visita |
-| company_evidence | Rastreabilidade das origens da descoberta |
-| career_sources | Páginas de carreiras e adaptadores detectados |
-| discovery_runs | Histórico e contagem de cada rodada |
-| observations | URL, data, resultado e motivo de cada tentativa |
-| native_jobs | Anúncio estruturado, validade, evidência, status |
-| jobs, scans | Histórico original dos boards Greenhouse |
+| `companies`, `company_evidence` | Empresas candidatas, domínio, setor e **de onde** vieram (rastreabilidade) |
+| `company_leads` | Perfis de diretórios ainda sem site verificável (revisão) |
+| `catalog_tasks`, `catalog_events`, `catalog_cycles` | Fila persistente com lease, histórico de execuções e ciclos |
+| `career_sources`, `observations`, `discovery_runs` | Páginas de carreira detectadas e log de cada visita |
+| `native_jobs` | Vagas de páginas próprias (JSON-LD), com estado conservador |
+| `ats_boards` | Boards monitorados: estado (`new/active/empty/error/gone`), última leitura, falhas, origem |
+| **`postings`** | **Vagas normalizadas**: empresa, título, local, país, modalidade, área, nível, tags, datas, status, texto de busca sem acento |
+| `ats_probes` | Controle da sondagem de boards por empresa |
+| `jobs`, `scans` | Histórico do coletor Greenhouse legado (v0.1) |
 
-O banco é gerado localmente, não versionado. URLs não comprovadas e páginas indisponíveis nunca são consideradas vagas confirmadas. A exploração é limitada, respeita robots.txt para páginas, recusa domínios bloqueados, IPs diretos, DNS privado e redirecionamentos externos; não é um isolamento de rede completo (execute com egress e permissões restritas se estiver em servidor). Sites que exigem JavaScript, autenticação ou mudam de domínio precisam revisão. Não foi validada coleta real de ponta a ponta nesta entrega.
+`postings` é única por `(ats, board, ext_id)`. O arquivo `.sqlite3` **não é versionado**.
 
-## Serviço contínuo de expansão v0.3
+---
 
-O serviço consulta diretórios de empresas, não sites de vagas. A fila de tarefas SQLite registra páginas, perfis, leases, tentativas, backoff e próximas verificações. É possível executar continuamente em uma VPS ou em rodadas por cron. O processo não envia candidaturas.
+## Classificação (taxonomia)
+
+`taxonomy.py` (sem rede, sem IA) transforma título/departamento/local em campos filtráveis:
+
+- **É tecnologia?** Lista de termos PT/EN (software, dados, IA, cloud, SRE, QA, segurança, arquitetura…) com **exclusões** (engenharia civil/mecânica, recrutamento, jurídico, comercial técnico como *Sales/Field/Customer/Solutions Engineer*, "Gerente de Negócios", banco de talentos). O departamento só ajuda em títulos genéricos ("Especialista") e nunca em áreas comerciais.
+- **Área:** Back-end, Front-end, Full stack, Mobile, Dados, IA/ML, DevOps/SRE/Cloud, Segurança, QA, Arquitetura, Liderança técnica, Outras.
+- **Nível:** Estágio, Júnior, Pleno, Sênior, Staff/Especialista, Líder/Gestão (reconhece `Sr.`, `Jr`, `I/II/III`, `Pl`…).
+- **Modalidade:** remoto, híbrido, presencial (por flag da API, tipo de local ou texto).
+- **País:** `BR` por país informado, nome de cidade/UF brasileira ou "Brasil"; remoto sem país vira "remoto global".
+- **Tags:** Python, Java, .NET, React, AWS, Kubernetes, LLM, Delphi, SAP…
+
+---
+
+## Site público e API
+
+`publicsite.py` (porta `18770`). Somente leitura; métodos diferentes de GET/HEAD recebem `405`.
+
+| Rota | Descrição |
+|---|---|
+| `/` | Busca: texto livre (sem acento, todos os termos), área, nível, modalidade, local (Brasil / Brasil + remoto global / remoto global), período, ordem |
+| `/vaga/<id>` | Detalhe, resumo do anúncio, datas, última verificação e botão para a página oficial (`rel="nofollow noopener noreferrer"`) |
+| `/empresas` | Empresas com vagas abertas |
+| `/sobre` | Como funciona e limites |
+| `/api/vagas` | JSON paginado com os mesmos filtros (`q, familia, nivel, modo, pais, empresa, periodo, ordem, page`) |
+| `/feed.xml` | Atom das vagas mais recentes (aceita os mesmos filtros) |
+| `/health` | Saúde (consulta o banco) |
+
+Proteções: limite de **120 req/min por IP** (usa `CF-Connecting-IP` com `--trust-proxy`), resposta `429` com `Retry-After`, cache em memória de 30 s, consultas parametrizadas (nenhuma entrada vira SQL), `LIKE` com escape de `%` e `_`.
+
+O **painel interno** (`dashboard.py`, porta `18765`) mostra operação: empresas, carreiras, vagas, boards de ATS, fila e ciclos. Ele **nunca** deve ser exposto sem autenticação.
+
+---
+
+## Executar localmente
+
+Requisito: Python 3.11+.
 
 ```bash
-python catalog_service.py init
-python catalog_service.py run --once --tasks 30 --visits 30
-python catalog_service.py status
-python catalog_service.py export --output companies_export.csv
-# Serviço contínuo, com revisita de empresas a cada 48 horas:
-python catalog_service.py run --interval 900 --tasks 20 --visits 30 --revisit-hours 48
+# 1) Descoberta de empresas e vagas (contínuo; Ctrl+C para parar)
+python catalog_service.py run --boards 40 --probes 25
+python catalog_service.py run --once --visits 0     # um ciclo só, sem visitar sites
+python catalog_service.py status                    # resumo do banco
+python catalog_service.py export --output empresas.csv
+
+# 2) Site público e painel (em outro terminal)
+python publicsite.py --db jobfinder.sqlite3 --port 18770   # http://127.0.0.1:18770
+python dashboard.py  --db jobfinder.sqlite3                # http://127.0.0.1:18765
+
+# 3) Gerar nova lista de boards verificados
+python tools/probe_seeds.py slugs.txt ats_seeds.json       # linhas: slug|Nome
 ```
 
-Para só ampliar o catálogo, use `--visits 0`. O limite é por rodada, não por total. O arquivo SQLite antigo é preservado; são acrescentadas quatro tabelas (sem dados pessoais):
-
-- `catalog_tasks`: fila persistente e deduplicada de fontes/páginas/perfis, lease para retomada e next_due.
-- `catalog_events`: histórico de resultados, falhas, quantidades e motivos.
-- `company_leads`: perfis empresariais observados, com site encontrado ou revisão pendente.
-- `catalog_cycles`: métricas de rodadas e progresso.
-
-### Fontes da expansão
-
-| Fonte | Tratamento |
-|---|---|
-| [ABFintechs](https://abfintechs.com.br/associados) | Links rotulados de associados |
-| [ACATE](https://www.acate.com.br/associados/) | Links de perfis e páginas observados; seguir apenas no domínio institucional; extrair site explicitamente identificado |
-| [ASSESPRO-BA](https://assespro-ba.org.br/tabela-empresas-associadas/) | Tabela com colunas de associada e site |
-| Porto Digital e Sindinformática Goiás | Cadastradas para revisão, não coletadas ainda |
-
-Os adaptadores foram testados com fixtures representativas, não com uma coleta integral ao vivo. O diretório ACATE apresentou erros ocasionais na consulta pública; páginas vazias ou malformadas entram em retry, e perfis sem destino inequívoco ficam como needs_review. Sites de empresas continuam sendo candidatos, não confirmação de que contratam. A mesma origem pode repetir empresas de outro diretório; deduplicação é por hostname normalizado (não identifica automaticamente controladoras, marcas, aliases ou CNPJ).
-
-### Executar em Linux
-
-Use o exemplo `deploy/jobfinder-catalog.service` com Python 3.11+ e um usuário sem privilégios. Ajuste os caminhos e permissões antes de instalar; não exponha o SQLite ou credenciais publicamente. O serviço foi projetado para um único worker por banco. Leases evitam perder tarefas após interrupção, mas o isolamento de rede do crawler exige egress restrito. Não contorna robots, CAPTCHA, bloqueios ou autenticação. Respeita Retry-After quando o servidor retorna 429/503 e aplica backoff. O serviço é entregue como código, não foi implantado nem iniciado em uma VPS.
-
-## v0.4 — Dashboard e implantação
-
-O painel local somente leitura mostra cobertura de empresas, fila, rodadas, fontes oficiais e histórico de vagas, com busca, estados e paginação. O banco é consultado diretamente em modo SQLite somente leitura; nenhum dado de candidatura é publicado e nenhum e-mail é enviado.
+Com Docker (reproduz a produção, exceto túnel e runner):
 
 ```bash
-python catalog_service.py init
-python dashboard.py
-# Acesse http://127.0.0.1:18765
+docker compose up -d --build catalog dashboard site
+docker compose exec catalog python catalog_service.py --db /var/lib/jobfinder/jobfinder.sqlite3 status
 ```
 
-O painel só aceita loopback. Em uma VPS use túnel SSH ou proxy com HTTPS e autenticação. Não exponha diretamente a porta. O instalador em [deploy/install.sh](deploy/install.sh) e o guia [deploy/README.md](deploy/README.md) auxiliam a instalação Linux com systemd sem modificar sites existentes.
+---
 
-Foi acrescentado o adaptador ABRAMAN, voltado a empresas industriais, energia e manutenção, que exige o rótulo explícito “Site do associado” após o nome da empresa. ASSESPRO-AL e ABRALOG estão cadastradas para revisão (não coletadas até validar a estrutura). O adaptador foi testado com HTML sintético representativo, não homologado em coleta ao vivo.
+## Testes
 
+```bash
+python -m unittest discover -s tests -v
+```
 
-## v0.5 — busca pública de vagas de tecnologia
-
-Evolução de crawler de verificação para ferramenta de busca para profissionais de tecnologia (dev, dados, IA, DevOps/SRE, segurança, QA, arquitetura, liderança técnica).
-
-| Módulo | Função |
+| Arquivo | Cobre |
 |---|---|
-| `ats.py` | Adaptadores de APIs/páginas públicas: Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee e Gupy (página pública da empresa, `robots.txt` respeitado). Registra vagas em `postings`, com `first_seen`, `last_seen`, `posted_at`, `closed_at`. Descobre boards automaticamente a partir das páginas de carreira e por sondagem de slugs das empresas do catálogo (com verificação de identidade). |
-| `taxonomy.py` | Classificação determinística: é vaga de tecnologia?, área, senioridade, modalidade, país, tecnologias. Sem IA. |
-| `publicsite.py` + `site.css` | Site público somente leitura: busca sem acento, filtros, detalhe, empresas, feed Atom, API JSON, limite de requisições por IP. |
-| `ats_seeds.json` | 57 boards verificados ao vivo (gerados por `tools/probe_seeds.py`). |
+| `test_ats.py` | Adaptadores, abertura/encerramento/reabertura, falhas que não encerram, listagem vazia, 404, sondagem com verificação de identidade, ciclo integrado |
+| `test_taxonomy.py` | Detecção de tecnologia, exclusões, área, nível, modalidade, país, tags |
+| `test_site.py` | Servidor HTTP real: filtros, busca sem acento, XSS escapado, tentativas de SQL injection, 404/405/429, selo "Nova", vagas velhas ocultas |
+| `test_catalog_service.py` | Fila, leases, adaptadores de diretório, retry/backoff |
+| `test_discovery.py`, `test_jobfinder.py`, `test_dashboard.py` | Descoberta, SSRF, validação conservadora de página, painel |
 
-### Frescor
+---
 
-- Cada board é relido a cada 6 h (24 h se vazio). Uma vaga só é encerrada quando a listagem oficial foi lida com sucesso e ela não aparece mais. Falhas de rede e HTTP 5xx nunca encerram. Listagem vazia exige 3 leituras seguidas. Board com 404 duas vezes é marcado `gone`.
-- O site só mostra vagas vistas nos últimos 3 dias. O selo "Nova" só vale para vagas surgidas depois da primeira leitura da empresa.
-- Gupy, Solides, BairesDev e Jobol deixaram de ser bloqueados por decisão do proprietário; limites por host e `robots.txt` continuam valendo.
+## Produção: containers, túnel e deploy contínuo
 
-### Execução
+### Serviços (`docker-compose.yml`)
 
-    python catalog_service.py run --boards 40 --probes 25      # descoberta + vagas, contínuo
-    python publicsite.py --db jobfinder.sqlite3 --port 18770   # site público
-    docker compose up -d catalog dashboard site                # produção (ver docker-compose.yml)
+| Serviço | Função | Exposição |
+|---|---|---|
+| `catalog` | Único gravador: descoberta, ATS, sondagem (`mem_limit 512m`) | nenhuma |
+| `site` | Site público (`mem_limit 256m`) | rede interna do compose |
+| `dashboard` | Painel interno + encaminhador TCP | `127.0.0.1:18765` do host |
+| `auth` (perfil `tunnel`) | Caddy: roteia por hostname e exige senha | rede interna |
+| `cloudflared` (perfil `tunnel`) | Cloudflare Tunnel até o Caddy | saída para a Cloudflare |
+| `runner` (perfil `ci`) | Runner self-hosted do GitHub Actions | usa o Docker do host |
 
-Não implementado: Playwright para sites que dependem de JavaScript (exige imagem muito maior e mais memória; os ATS acima cobrem a maior parte das vagas por API) e contas de usuário (próxima etapa).
+Volumes: `jobfinder-data` (SQLite), `jobfinder-edge` (Caddyfile, config e credencial do túnel; **fora do git**), `jobfinder-runner` (credencial do runner).
+
+### Roteamento (Cloudflare Tunnel + Caddy)
+
+| Hostname | Destino | Acesso |
+|---|---|---|
+| `jobfinder.wrluz.com` | `site` | Público (hoje com senha enquanto se valida; remover o bloco `basic_auth` abre ao público) |
+| `jobfinder-admin.wrluz.com` | `dashboard` | Sempre com senha |
+
+Modelos sem segredos em `deploy/edge/`. O túnel é criado com `cloudflared tunnel login/create/route dns` (não exige Zero Trust).
+
+### Deploy automático
+
+`.github/workflows/deploy.yml` roda **somente em push na `main`** (nunca em pull request), no runner `[self-hosted, jobfinder]`:
+
+1. `docker compose build` — executa os 57 testes dentro do build;
+2. `docker compose up -d catalog dashboard site` — recria só o que mudou, **preservando o volume do SQLite**;
+3. Health check de painel e site; falha com logs se não responderem.
+
+Os serviços de borda (`auth`, `cloudflared`) e o próprio runner não são recriados pelo deploy.
+
+> Atenção: o runner acessa o Docker do host (`docker.sock`). Quem puder alterar a `main` controla o Docker do servidor. Proteja a branch.
+
+### Instalação alternativa sem Docker (Linux/systemd)
+
+`deploy/install.sh` instala em `/opt/jobfinder` e `/var/lib/jobfinder`, cria o usuário `jobfinder`, executa os testes e instala duas units. Ver [deploy/README.md](deploy/README.md). Requer Python 3.11+.
+
+### Backup
+
+Não copie apenas o arquivo `.sqlite3` com o WAL ativo. Use a API de backup do SQLite:
+
+```bash
+docker compose exec catalog python -c "import sqlite3;s=sqlite3.connect('/var/lib/jobfinder/jobfinder.sqlite3');d=sqlite3.connect('/var/lib/jobfinder/backup.sqlite3');s.backup(d)"
+```
+
+---
+
+## Segurança e conformidade de coleta
+
+- **robots.txt** respeitado em páginas HTML; APIs públicas documentadas são consultadas sem contornar nenhum controle. Nenhum CAPTCHA, login ou bloqueio é contornado.
+- **Rate limit por host** (1 req/s) e backoff em 429/503. User-Agent identificado (`JobFinder/0.2 (+https://jobfinder.wrluz.com …)`).
+- **SSRF**: só HTTPS na porta 443, sem IP literal, sem domínios locais, DNS validado como público a cada requisição, redirecionamento apenas dentro do mesmo domínio.
+- **Nenhuma candidatura é enviada** e nenhum dado pessoal é necessário.
+- Painel e site são somente leitura; o painel exige senha; segredos (credencial do túnel, hash de senha, token do runner) ficam em volumes Docker, nunca no repositório.
+- Domínios antes bloqueados (Gupy, Solides, BairesDev, Jobol) foram liberados por decisão do proprietário (2026-12-23); as mesmas regras de `robots.txt` e limite de acesso valem para todos.
+- Estar listada **não prova** que a empresa ainda contrata. O site informa a data da última verificação e orienta a confirmar na página oficial.
+
+---
+
+## Limitações conhecidas e roteiro
+
+| Item | Situação |
+|---|---|
+| Sites próprios que dependem de JavaScript | Não suportados (Playwright exigiria imagem de gigabytes e muita RAM) |
+| Outros ATS (Teamtailor, Pinpoint, BambooHR, Workday…) | Sem API pública simples; entram sob demanda via novo adaptador |
+| Sondagem de boards por nome de empresa | Lenta e conservadora; hoje a cobertura vem sobretudo das sementes e dos links de carreira |
+| Descrição completa da vaga | Guarda só um resumo (até 3.000 caracteres) quando a fonte entrega |
+| Contas de usuário, perfis, alertas e favoritos | **Próxima etapa** planejada |
+| Abertura do site ao público | Pronta; falta remover a senha do hostname público |
+
+---
+
+## Histórico de versões
+
+| Versão | Entrega |
+|---|---|
+| v0.1 | Coletor Greenhouse com validação conservadora de formulário e histórico SQLite |
+| v0.2 | Descoberta *company-first*: catálogo SQLite, evidências, JSON-LD |
+| v0.3 | Serviço contínuo com fila, leases e adaptadores ACATE/ASSESPRO-BA |
+| v0.4 | Painel somente leitura, fonte ABRAMAN, instalação via systemd |
+| **v0.5** | **Busca pública de vagas de tecnologia**: 7 ATS, taxonomia, frescor, site e API, containers, túnel Cloudflare e deploy contínuo |
+
+Documentos de apoio: [deploy/README.md](deploy/README.md) (instalação systemd) e [CODEX_PROMPT.md](CODEX_PROMPT.md) (diretrizes históricas de evolução).
