@@ -14,7 +14,7 @@ jobs:
       - name: Build (os testes rodam dentro do Dockerfile)
         run: docker compose build
       - name: Subir containers (volume de dados preservado)
-        run: docker compose up -d catalog dashboard site
+        run: docker compose up -d catalog dashboard site backup
       - name: Health check (painel e site público)
         run: |
           check() { docker exec "$1" python -c "import urllib.request,sys;sys.exit(0 if b'ok' in urllib.request.urlopen('http://127.0.0.1:$2/health',timeout=3).read() else 1)"; }

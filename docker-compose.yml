@@ -35,6 +35,19 @@ services:
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
     logging: {driver: json-file, options: {max-size: "10m", max-file: "3"}}
+  backup:
+    # Backup diário do users.sqlite3 (API de backup do SQLite, verificado com integrity_check); guarda os 7 mais recentes.
+    # Destino: pasta C:\JobFinderBackups do Windows, para você poder copiar para outro disco ou nuvem.
+    image: jobfinder:latest
+    container_name: jobfinder-backup
+    restart: unless-stopped
+    depends_on: [site]
+    command: ["python","backup.py","--src","/var/lib/jobfinder/users.sqlite3","--dest","/backups","--keep","7","--every","86400"]
+    volumes: ["jobfinder-data:/var/lib/jobfinder","C:/JobFinderBackups:/backups"]
+    mem_limit: 64m
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    logging: {driver: json-file, options: {max-size: "1m", max-file: "2"}}
   auth:
     # Proxy com senha (basic auth) na frente do dashboard; config no volume jobfinder-edge.
     image: caddy:2-alpine

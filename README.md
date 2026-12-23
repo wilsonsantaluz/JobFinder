@@ -133,7 +133,7 @@ HTML renderizado no servidor + **CSS puro** (`site.css`, tema claro/escuro autom
 
 ### Qualidade
 
-`unittest` (100 testes, execução em ~10 s; a maior parte é o hash scrypt dos testes de conta), com cliente HTTP falso para simular APIs, redes lentas, 404/429/5xx, páginas vazias e HTML malicioso. Os testes rodam **durante o `docker build`**: imagem que não passa nos testes não é gerada.
+`unittest` (102 testes, execução em ~10 s; a maior parte é o hash scrypt dos testes de conta), com cliente HTTP falso para simular APIs, redes lentas, 404/429/5xx, páginas vazias e HTML malicioso. Os testes rodam **durante o `docker build`**: imagem que não passa nos testes não é gerada.
 
 ---
 
@@ -146,6 +146,7 @@ catalog_service.py    Serviço contínuo: fila SQLite, adaptadores de diretório
 ats.py                Adaptadores de ATS, frescor/encerramento, sondagem automática de boards
 taxonomy.py           Classificação determinística (tecnologia?, área, nível, modalidade, país, tags)
 publicsite.py         Site público: busca, filtros por estado/cidade, contas, histórico, API JSON, feed Atom
+backup.py             Backup diário do banco de contas (retenção de 7)
 accounts.py           Contas, apelido, comentários, denúncias, sessões, CSRF, recuperação, histórico (users.sqlite3)
 mailer.py             Envio opcional do formulário de contato por SMTP
 moderate.py           Moderação de comentários pelo operador (CLI via docker exec)
@@ -156,7 +157,7 @@ ats_seeds.json        Boards de ATS verificados
 companies.json        Catálogo inicial do coletor legado
 
 tools/probe_seeds.py  Sonda slugs conhecidos nos ATS e gera ats_seeds.json
-tests/                100 testes unitários e de integração
+tests/                102 testes unitários e de integração
 
 Dockerfile            Imagem única (testes no build)
 docker-compose.yml    catalog · dashboard · site · auth(Caddy) · cloudflared · runner
@@ -425,6 +426,7 @@ python -m unittest discover -s tests -v
 |---|---|---|
 | `catalog` | Único gravador: descoberta, ATS, sondagem (`mem_limit 512m`) | nenhuma |
 | `site` | Site público e contas (`mem_limit 256m`; escreve `users.sqlite3`) | rede interna do compose |
+| `backup` | Backup diário do `users.sqlite3`, retenção de 7 cópias | — |
 | `dashboard` | Painel interno + encaminhador TCP | `127.0.0.1:18765` do host |
 | `auth` (perfil `tunnel`) | Caddy: roteia por hostname e exige senha | rede interna |
 | `cloudflared` (perfil `tunnel`) | Cloudflare Tunnel até o Caddy | saída para a Cloudflare |
@@ -445,7 +447,7 @@ Modelos sem segredos em `deploy/edge/`. O túnel é criado com `cloudflared tunn
 
 `.github/workflows/deploy.yml` roda **somente em push na `main`** (nunca em pull request), no runner `[self-hosted, jobfinder]`:
 
-1. `docker compose build` — executa os 100 testes dentro do build;
+1. `docker compose build` — executa os 102 testes dentro do build;
 2. `docker compose up -d catalog dashboard site` — recria só o que mudou, **preservando o volume do SQLite**;
 3. Health check de painel e site; falha com logs se não responderem.
 
@@ -459,7 +461,9 @@ Os serviços de borda (`auth`, `cloudflared`) e o próprio runner não são recr
 
 ### Backup
 
-O que guardar: `jobfinder.sqlite3` (vagas, reconstruível pela coleta) e **`users.sqlite3` (contas e histórico, insubstituível)**. Não copie apenas o arquivo `.sqlite3` com o WAL ativo. Use a API de backup do SQLite:
+**Automático:** o serviço `backup` copia o `users.sqlite3` a cada 24 h (e ao subir), verifica a cópia com `integrity_check` e mantém os **7 mais recentes** em `C:\JobFinderBackups` no Windows (`users-AAAAMMDD-HHMMSS.sqlite3`). Falha aparece em `docker logs jobfinder-backup`. A pasta fica no mesmo disco da máquina: copie-a periodicamente para outro disco ou nuvem. **Restaurar:** pare o `site` (`docker stop jobfinder-site`), copie o arquivo escolhido sobre `/var/lib/jobfinder/users.sqlite3` (apague antes os `-wal` e `-shm` desse banco) e suba o `site` de novo.
+
+Manualmente, o que guardar: `jobfinder.sqlite3` (vagas, reconstruível pela coleta) e **`users.sqlite3` (contas e histórico, insubstituível)**. Não copie apenas o arquivo `.sqlite3` com o WAL ativo. Use a API de backup do SQLite:
 
 ```bash
 docker compose exec site python -c "import sqlite3;s=sqlite3.connect('/var/lib/jobfinder/users.sqlite3');d=sqlite3.connect('/var/lib/jobfinder/users.backup.sqlite3');s.backup(d)"
