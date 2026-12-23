@@ -21,3 +21,7 @@ Atue como engenheiro sênior e implemente a evolução incremental do protótipo
 6. Módulo de candidatura somente após fluxo de revisão e autorização explícita: dry-run padrão; apenas canal oficial, status revalidado, idempotência por vaga/empresa/candidato, envio pelo Gmail com OAuth ou credencial local segura; não enviar dados a terceiros, não responder requisitos por suposição, não burlar formulário. Histórico verificável do envio; sem envios duplicados ou massificados.
 
 Antes de alterar código, leia README e testes e produza um plano curto. Faça commits pequenos, execute testes e atualize a documentação. Priorize primeiro o crawler determinístico e a prova de que as vagas estão abertas; não implemente envio ou IA antes de cumprir esses critérios.
+
+## v0.2 — base de descoberta disponível
+
+Comece por company_discovery.py, discovery_sources.json e tests/test_discovery.py. Evolua o catálogo de fontes setoriais com adaptadores específicos comprovados (ACATE, entidades regionais de Goiás, ERP, logística, indústria, saúde); nunca importar todos os links de uma página indiscriminadamente. Implemente paginação incremental por diretório e validação de proveniência/empregador. Priorize links oficiais e JSON-LD; o próximo passo é Playwright autorizado, APIs Lever/Ashby e revisão de fontes dinâmicas. Preserve a rotação de empresas, evidência, estados e SQLite; acrescente migrações, snapshots de anúncios e métricas. Não acople coleta a envio de currículos.

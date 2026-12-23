@@ -2,7 +2,7 @@
 
 Crawler de vagas diretamente nos canais de contratação de empresas, com validação conservadora e histórico persistente. O objetivo é não gerar currículos para anúncios fechados ou falsamente classificados como ativos.
 
-## Protótipo v0.1
+## Crawler de vagas v0.1
 
 - Python 3.11+, biblioteca padrão, SQLite; sem dependências externas.
 - Catálogo editável de três empregadores identificados. Adaptador Greenhouse usa a [Job Board API pública](https://docs.greenhouse.io/job-board); a lista de vagas é consultada em cada execução e não depende de motores de busca.
@@ -23,3 +23,30 @@ O relatório distingue confirmed, uncertain, closed_or_not_listed e stale (hist�
 ## Evolução
 
 Leia CODEX_PROMPT.md para evolução por etapas. Não publique currículos, credenciais, configurações pessoais ou dados de candidatura no repositório público. Mantenha os arquivos locais em private/ ou fora do projeto.
+
+
+## CompanyDiscovery v0.2 — empresas antes de vagas
+
+O novo módulo importa 32 empresas iniciais com evidência de origem (ABFintechs e sites institucionais de ERP, WMS e agronegócio). O catálogo inicial não significa que elas estão contratando. O adaptador de associados ABFintechs extrai somente links explicitamente rotulados como sites de empresas, em português ou inglês, e amplia o catálogo automaticamente. ACATE fica cadastrada como fonte a revisar: exige adaptador de paginação/perfis.
+
+```bash
+python company_discovery.py --limit 30 --page-budget 6
+python company_discovery.py --limit 30 --scan-greenhouse
+python -m unittest discover -s tests -v
+```
+
+As execuções compartilham jobfinder.sqlite3, preservando as tabelas antigas. Empresas sem visita recente são priorizadas; o orçamento é por rodada, não limite permanente de empresas. O arquivo discovery_report.json apresenta novas empresas, visitas, evidências, erros e vagas JSON-LD desta rodada. O crawler visita o site de cada empregador, identifica links de carreira dentro do domínio e ATS conhecidos; Greenhouse pode ser coletado opcionalmente. Outros ATS são registrados, não processados. Páginas nativas só entram como vagas quando têm JobPosting; validação conservadora, sem interpretar anúncio textual comum como vaga aberta. O HTML estático não substitui Playwright. Nenhum e-mail ou candidatura é enviado.
+
+### Conhecimento persistente
+
+| Tabela | Conteúdo |
+|---|---|
+| companies | Identidade candidata, domínio, origem setorial, última visita |
+| company_evidence | Rastreabilidade das origens da descoberta |
+| career_sources | Páginas de carreiras e adaptadores detectados |
+| discovery_runs | Histórico e contagem de cada rodada |
+| observations | URL, data, resultado e motivo de cada tentativa |
+| native_jobs | Anúncio estruturado, validade, evidência, status |
+| jobs, scans | Histórico original dos boards Greenhouse |
+
+O banco é gerado localmente, não versionado. URLs não comprovadas e páginas indisponíveis nunca são consideradas vagas confirmadas. A exploração é limitada, respeita robots.txt para páginas, recusa domínios bloqueados, IPs diretos, DNS privado e redirecionamentos externos; não é um isolamento de rede completo (execute com egress e permissões restritas se estiver em servidor). Sites que exigem JavaScript, autenticação ou mudam de domínio precisam revisão. Não foi validada coleta real de ponta a ponta nesta entrega.

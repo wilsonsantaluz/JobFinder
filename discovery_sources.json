@@ -1,0 +1,211 @@
+{
+  "directories": [
+    {
+      "name": "ABFintechs",
+      "url": "https://abfintechs.com.br/associados",
+      "sector": "Fintech / serviços financeiros",
+      "adapter": "member_links"
+    },
+    {
+      "name": "ACATE",
+      "url": "https://www.acate.com.br/associados/",
+      "sector": "Tecnologia",
+      "adapter": "manual_review",
+      "note": "Diretório paginado com páginas de perfil; adaptador específico pendente."
+    }
+  ],
+  "seeds": [
+    {
+      "name": "4BX Negócios",
+      "homepage": "https://www.4bxnegocios.com.br",
+      "sector": "Crédito",
+      "evidence_url": "https://abfintechs.com.br/associados"
+    },
+    {
+      "name": "4i Digital",
+      "homepage": "https://4i.digital",
+      "sector": "Gestão financeira",
+      "evidence_url": "https://abfintechs.com.br/associados"
+    },
+    {
+      "name": "A Conta Fecha",
+      "homepage": "https://www.acontafecha.com.br",
+      "sector": "Negociação de dívidas",
+      "evidence_url": "https://abfintechs.com.br/associados"
+    },
+    {
+      "name": "Aarin Techfin",
+      "homepage": "https://aarin.com.br",
+      "sector": "Pagamento",
+      "evidence_url": "https://abfintechs.com.br/associados"
+    },
+    {
+      "name": "Abrão Filho",
+      "homepage": "https://abraofilho.com.br",
+      "sector": "Câmbio",
+      "evidence_url": "https://abfintechs.com.br/associados"
+    },
+    {
+      "name": "Accesstage",
+      "homepage": "https://site.accesstage.com.br",
+      "sector": "Pagamento",
+      "evidence_url": "https://abfintechs.com.br/associados"
+    },
+    {
+      "name": "Accredito",
+      "homepage": "https://www.accredito-scd.com.br",
+      "sector": "Crédito",
+      "evidence_url": "https://abfintechs.com.br/associados"
+    },
+    {
+      "name": "Acertpix",
+      "homepage": "https://www.acertpix.com.br",
+      "sector": "Seguros",
+      "evidence_url": "https://abfintechs.com.br/associados"
+    },
+    {
+      "name": "AdaptaBank",
+      "homepage": "https://www.adaptabank.com.br",
+      "sector": "Serviços financeiros",
+      "evidence_url": "https://abfintechs.com.br/associados"
+    },
+    {
+      "name": "Aegro",
+      "homepage": "https://aegro.com.br",
+      "sector": "Agfintech",
+      "evidence_url": "https://abfintechs.com.br/associados"
+    },
+    {
+      "name": "Agilize",
+      "homepage": "https://agilize.com.br",
+      "sector": "Contabilidade",
+      "evidence_url": "https://abfintechs.com.br/associados"
+    },
+    {
+      "name": "AgilSpot Pay",
+      "homepage": "https://www.agilspotpay.com.br",
+      "sector": "Banco digital",
+      "evidence_url": "https://abfintechs.com.br/associados"
+    },
+    {
+      "name": "Agroforte",
+      "homepage": "https://www.meuagroforte.com.br",
+      "sector": "Agfintech",
+      "evidence_url": "https://abfintechs.com.br/associados"
+    },
+    {
+      "name": "Agrolend",
+      "homepage": "https://www.agrolend.agr.br",
+      "sector": "Agfintech",
+      "evidence_url": "https://abfintechs.com.br/associados"
+    },
+    {
+      "name": "Agromatic",
+      "homepage": "https://agromatic.agr.br",
+      "sector": "Agfintech",
+      "evidence_url": "https://abfintechs.com.br/associados"
+    },
+    {
+      "name": "Agrometrika",
+      "homepage": "https://www.agrometrika.com.br",
+      "sector": "Agfintech",
+      "evidence_url": "https://abfintechs.com.br/associados"
+    },
+    {
+      "name": "AgroSoluções",
+      "homepage": "https://agrosolucoesbr.com.br",
+      "sector": "Agfintech",
+      "evidence_url": "https://abfintechs.com.br/associados"
+    },
+    {
+      "name": "AJX Capital",
+      "homepage": "https://ajxcapital.com.br",
+      "sector": "Gestão financeira",
+      "evidence_url": "https://abfintechs.com.br/associados"
+    },
+    {
+      "name": "Akkwa",
+      "homepage": "https://akkwa.com.br",
+      "sector": "Crédito",
+      "evidence_url": "https://abfintechs.com.br/associados"
+    },
+    {
+      "name": "Akropoli",
+      "homepage": "https://www.akropoli.com.br",
+      "sector": "Serviços financeiros",
+      "evidence_url": "https://abfintechs.com.br/associados"
+    },
+    {
+      "name": "Amfi",
+      "homepage": "https://amfi.finance",
+      "sector": "Crédito",
+      "evidence_url": "https://abfintechs.com.br/associados"
+    },
+    {
+      "name": "Amo Delivery",
+      "homepage": "https://somosamo.com.br",
+      "sector": "Banco digital",
+      "evidence_url": "https://abfintechs.com.br/associados"
+    },
+    {
+      "name": "Antecipag",
+      "homepage": "https://antecipag.com.br",
+      "sector": "Recebíveis",
+      "evidence_url": "https://abfintechs.com.br/associados"
+    },
+    {
+      "name": "Apoena Securitizadora",
+      "homepage": "https://www.apoenasecuritizadora.com.br",
+      "sector": "Seguros",
+      "evidence_url": "https://abfintechs.com.br/associados"
+    },
+    {
+      "name": "APP Crédito",
+      "homepage": "https://www.appcredito.com.br",
+      "sector": "Crédito",
+      "evidence_url": "https://abfintechs.com.br/associados"
+    },
+    {
+      "name": "Delage",
+      "homepage": "https://delage.com.br/",
+      "sector": "WMS / logística",
+      "evidence_url": "https://delage.com.br/"
+    },
+    {
+      "name": "Inovatech",
+      "homepage": "https://www.inovatech.com.br/",
+      "sector": "WMS / TMS",
+      "evidence_url": "https://www.inovatech.com.br/"
+    },
+    {
+      "name": "Senior Sistemas",
+      "homepage": "https://www.senior.com.br/",
+      "sector": "ERP / HCM",
+      "evidence_url": "https://www.senior.com.br/"
+    },
+    {
+      "name": "Aliare",
+      "homepage": "https://www.aliare.co/",
+      "sector": "ERP agronegócio / Goiás",
+      "evidence_url": "https://www.aliare.co/solucao/siagri-agribusiness/"
+    },
+    {
+      "name": "Omie",
+      "homepage": "https://www.omie.com.br/",
+      "sector": "ERP / SaaS",
+      "evidence_url": "https://www.omie.com.br/sobre/"
+    },
+    {
+      "name": "Sankhya",
+      "homepage": "https://www.sankhya.com.br/",
+      "sector": "ERP",
+      "evidence_url": "https://www.sankhya.com.br/software-de-gestao-erp/erp-para-gestao-empresarial/produtos/sankhya"
+    },
+    {
+      "name": "WK Sistemas",
+      "homepage": "https://wk.com.br/",
+      "sector": "ERP",
+      "evidence_url": "https://wk.com.br/sobre/"
+    }
+  ]
+}
