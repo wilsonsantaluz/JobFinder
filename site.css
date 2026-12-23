@@ -74,3 +74,13 @@ button.danger{background:#c62828;color:#fff}
 .tabs a{padding:8px 16px;border-radius:999px;background:var(--chip);color:var(--muted);text-decoration:none;font-weight:600;font-size:14px}
 .tabs a.active{background:var(--brand);color:var(--brand-ink)}
 details{margin-top:12px}summary{cursor:pointer;color:var(--muted);font-weight:600}
+
+.comments{margin-top:28px;padding-top:8px;border-top:1px solid var(--line)}
+.comment{padding:12px 0;border-bottom:1px solid var(--line)}
+.comment header{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:14px}
+.comment header span{color:var(--muted)}
+.comment p{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.comments textarea{width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text);font:inherit;font-weight:400;resize:vertical}
+.comments .form{margin-top:16px}
+.small{font-size:13px}
+details>summary{cursor:pointer;font-weight:600;margin:10px 0}

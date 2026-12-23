@@ -111,7 +111,7 @@ HTML renderizado no servidor + **CSS puro** (`site.css`, tema claro/escuro autom
 
 ### Qualidade
 
-`unittest` (80 testes, execução em ~10 s; a maior parte é o hash scrypt dos testes de conta), com cliente HTTP falso para simular APIs, redes lentas, 404/429/5xx, páginas vazias e HTML malicioso. Os testes rodam **durante o `docker build`**: imagem que não passa nos testes não é gerada.
+`unittest` (93 testes, execução em ~10 s; a maior parte é o hash scrypt dos testes de conta), com cliente HTTP falso para simular APIs, redes lentas, 404/429/5xx, páginas vazias e HTML malicioso. Os testes rodam **durante o `docker build`**: imagem que não passa nos testes não é gerada.
 
 ---
 
@@ -124,7 +124,8 @@ catalog_service.py    Serviço contínuo: fila SQLite, adaptadores de diretório
 ats.py                Adaptadores de ATS, frescor/encerramento, sondagem automática de boards
 taxonomy.py           Classificação determinística (tecnologia?, área, nível, modalidade, país, tags)
 publicsite.py         Site público: busca, filtros por estado/cidade, contas, histórico, API JSON, feed Atom
-accounts.py           Contas, sessões, CSRF, recuperação, histórico de vagas (users.sqlite3)
+accounts.py           Contas, apelido, comentários, denúncias, sessões, CSRF, recuperação, histórico (users.sqlite3)
+moderate.py           Moderação de comentários pelo operador (CLI via docker exec)
 site.css              Estilos do site público
 dashboard.py / .css   Painel interno de operação (somente leitura)
 discovery_sources.json  Diretórios setoriais e empresas iniciais
@@ -132,7 +133,7 @@ ats_seeds.json        57 boards de ATS verificados ao vivo
 companies.json        Catálogo inicial do coletor legado
 
 tools/probe_seeds.py  Sonda slugs conhecidos nos ATS e gera ats_seeds.json
-tests/                80 testes unitários e de integração
+tests/                93 testes unitários e de integração
 
 Dockerfile            Imagem única (testes no build)
 docker-compose.yml    catalog · dashboard · site · auth(Caddy) · cloudflared · runner
@@ -205,7 +206,7 @@ SQLite único (`/var/lib/jobfinder/jobfinder.sqlite3` no container). Migração 
 | **`postings`** | **Vagas normalizadas**: empresa, título, local, país, modalidade, área, nível, tags, datas, status, texto de busca sem acento |
 | `ats_probes` | Controle da sondagem de boards por empresa |
 
-Banco **`users.sqlite3`** (somente o container `site` grava): `users`, `sessions` (hash do token), `visits` (histórico com cópia do título/empresa, para sobreviver a vagas removidas), `meta` (segredo CSRF).
+Banco **`users.sqlite3`** (somente o container `site` grava): `users`, `sessions` (hash do token), `visits` (histórico com cópia do título/empresa, para sobreviver a vagas removidas), `meta` (segredo CSRF), `comments` (comentários por vaga) e `reports` (denúncias).
 | `jobs`, `scans` | Histórico do coletor Greenhouse legado (v0.1) |
 
 `postings` é única por `(ats, board, ext_id)`. O arquivo `.sqlite3` **não é versionado**.
@@ -267,6 +268,20 @@ Segurança das contas (`accounts.py`, só biblioteca padrão):
 | Recuperação sem e-mail | Código aleatório de 120 bits mostrado **uma única vez**; só o hash é guardado; ao usar, o código gira e as sessões antigas caem |
 | Privacidade | Só e-mail, hash da senha, hash do código e histórico. Sem rastreadores. Páginas de usuário nunca são cacheadas (`no-store`, `Vary: Cookie`) |
 | Redirecionamento | `next` só aceita caminhos internos (sem `//`, sem URL externa) |
+
+### Comentários e moderação
+
+Só quem está logado e tem **apelido público** comenta (o e-mail nunca aparece). Regras aplicadas no servidor: 3 a 1000 caracteres; links, e-mails e telefones são recusados; sem duplicados; 5 por hora e 20 por dia por conta; quem denunciar não pode ser o autor, e **3 denúncias de pessoas distintas ocultam o comentário** automaticamente. O texto é sempre escapado. Moderação (só pelo operador, fora da web):
+
+```
+docker exec jobfinder-site python moderate.py --users-db /var/lib/jobfinder/users.sqlite3 list
+docker exec jobfinder-site python moderate.py --users-db /var/lib/jobfinder/users.sqlite3 hide|show|delete <id>
+docker exec jobfinder-site python moderate.py --users-db /var/lib/jobfinder/users.sqlite3 ban|unban <e-mail>
+```
+
+### Cloudflare Turnstile (anti-robô no cadastro)
+
+O widget aparece apenas em `/cadastro`, com uma exceção de CSP restrita a essa página (o resto do site continua sem JavaScript); o token é validado no servidor em `challenges.cloudflare.com/turnstile/v0/siteverify`, e falha de rede reprova (fail-closed). As chaves ficam em `/edge/turnstile.json` (`{"sitekey": "...", "secret": "..."}`) no volume `jobfinder-edge`, fora do git; sem o arquivo o Turnstile fica desligado. Para trocar as chaves: grave o arquivo e `docker restart jobfinder-site`.
 
 Limitações assumidas: **o e-mail não é verificado** (o sistema não envia e-mails) e quem perder o código de recuperação perde a conta. Dados em `users.sqlite3`, **separado** do banco de vagas, gravado apenas pelo container `site`.
 
@@ -348,7 +363,7 @@ Modelos sem segredos em `deploy/edge/`. O túnel é criado com `cloudflared tunn
 
 `.github/workflows/deploy.yml` roda **somente em push na `main`** (nunca em pull request), no runner `[self-hosted, jobfinder]`:
 
-1. `docker compose build` — executa os 80 testes dentro do build;
+1. `docker compose build` — executa os 93 testes dentro do build;
 2. `docker compose up -d catalog dashboard site` — recria só o que mudou, **preservando o volume do SQLite**;
 3. Health check de painel e site; falha com logs se não responderem.
 
@@ -406,6 +421,7 @@ docker compose exec catalog python -c "import sqlite3;s=sqlite3.connect('/var/li
 | v0.3 | Serviço contínuo com fila, leases e adaptadores ACATE/ASSESPRO-BA |
 | v0.4 | Painel somente leitura, fonte ABRAMAN, instalação via systemd |
 | v0.5 | Busca pública de vagas de tecnologia: 7 ATS, taxonomia, frescor, site e API, containers, túnel Cloudflare e deploy contínuo |
+| **v0.7** | **Comentários por vaga** (apelido público, sem links, denúncia com ocultação automática, moderação por CLI) e **Cloudflare Turnstile** no cadastro |
 | **v0.6** | **Contas gratuitas e histórico de vagas, filtros por estado e cidade**, páginas de privacidade (LGPD), exportação e exclusão de dados |
 
 Documentos de apoio: [deploy/README.md](deploy/README.md) (instalação systemd) e [CODEX_PROMPT.md](CODEX_PROMPT.md) (diretrizes históricas de evolução).

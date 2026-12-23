@@ -8,6 +8,7 @@ import html
 import json
 import sqlite3
 import time
+import urllib.request
 from collections import deque
 from contextlib import closing
 from datetime import datetime, timezone
@@ -15,6 +16,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
+import urllib.error
 
 import accounts as acc
 import taxonomy
@@ -25,6 +27,31 @@ SORTS = {"recentes": "ORDER BY recency DESC, p.id DESC", "empresa": "ORDER BY p.
 PERIODS = {"1": 86400, "7": 7 * 86400, "30": 30 * 86400}
 CSS = Path(__file__).with_name("site.css")
 COOKIE = "jf_session"
+TURNSTILE_VERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+TURNSTILE_CSP = ("default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; "
+                 "script-src https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; "
+                 "connect-src https://challenges.cloudflare.com")
+
+def load_turnstile(path):
+    """Lê {"sitekey","secret"}; ausente ou inválido = Turnstile desligado (as chaves nunca ficam no git)."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        if data.get("sitekey") and data.get("secret"):
+            return {"sitekey": str(data["sitekey"]), "secret": str(data["secret"])}
+    except (OSError, ValueError, AttributeError):
+        pass
+    return None
+
+def turnstile_verify(secret, token, ip=""):
+    """Confirma o desafio no servidor da Cloudflare. Qualquer falha de rede conta como reprovado."""
+    if not token or len(token) > 2048:
+        return False
+    body = urlencode({"secret": secret, "response": token, **({"remoteip": ip} if ip else {})}).encode()
+    try:
+        with urllib.request.urlopen(urllib.request.Request(TURNSTILE_VERIFY, data=body), timeout=8) as r:
+            return json.loads(r.read(20000)).get("success") is True
+    except (urllib.error.URLError, OSError, ValueError):
+        return False
 CACHEABLE = ("/", "/empresas", "/sobre", "/privacidade", "/api/vagas", "/feed.xml")
 
 def esc(value):
@@ -63,8 +90,8 @@ def safe_next(value):
 
 class Ctx:
     """Contexto de uma requisição: quem está logado e tokens CSRF."""
-    def __init__(self, accounts=None, token="", user=None):
-        self.accounts, self.token, self.user = accounts, token, user
+    def __init__(self, accounts=None, token="", user=None, sitekey=""):
+        self.accounts, self.token, self.user, self.sitekey = accounts, token, user, sitekey
     @property
     def on(self):
         return self.accounts is not None
@@ -210,13 +237,14 @@ def chips(row):
         out.append(f'<span class="chip tag">{esc(tag)}</span>')
     return "".join(out)
 
-def card(row, now, seen=None):
+def card(row, now, seen=None, ncom=None):
     new = ""
     if not row["baseline"] and now - row["first_seen"] < 172800:
         new = '<span class="badge-new">Nova</span>'
     when = f"Publicada {day(row['posted_at'])}" if row["posted_at"] else f"Vista pela 1ª vez {ago(row['first_seen'], now)}"
     visited = '<span class="badge-seen">Você já viu</span>' if seen and row["id"] in seen else ""
-    return (f'<article class="job"><div class="main"><h2><a href="/vaga/{row["id"]}">{esc(row["title"])}</a>{new}{visited}</h2>'
+    talk = f'<span class="badge-seen">{ncom[row["id"]]} 💬</span>' if ncom and ncom.get(row["id"]) else ""
+    return (f'<article class="job"><div class="main"><h2><a href="/vaga/{row["id"]}">{esc(row["title"])}</a>{new}{visited}{talk}</h2>'
             f'<p class="co"><a href="/?{esc(urlencode({"empresa": row["company"]}))}">{esc(row["company"])}</a>'
             f'<span> · {esc(place(row))}</span></p><div class="chips">{chips(row)}</div></div>'
             f'<div class="side"><span>{esc(when)}</span><span class="fresh">Verificada {esc(ago(row["last_seen"], now))}</span></div></article>')
@@ -243,11 +271,12 @@ def page_home(db, q, now, ctx):
     fc = facets(db, f, now)
     rows, total = search(db, f, page, now)
     seen = ctx.accounts.seen_ids(ctx.user["id"], [r["id"] for r in rows]) if ctx.on and ctx.user else set()
+    ncom = ctx.accounts.comment_counts([r["id"] for r in rows]) if ctx.on and rows else {}
     stats = (f'<p class="stats"><strong>{fc["total"]}</strong> vagas abertas em <strong>{fc["companies"]}</strong> empresas · '
              f'<strong>{fc["new24"]}</strong> novas nas últimas 24 h · fontes verificadas {esc(ago(fc["last"], now))}</p>')
     body = '<section class="hero"><h1>Vagas de tecnologia, direto da fonte</h1>' + stats + "</section>" + form(f, fc)
     body += f'<p class="count">{total} resultado{"s" if total != 1 else ""}</p>'
-    body += "".join(card(r, now, seen) for r in rows) if rows else '<div class="empty">Nenhuma vaga com esses filtros. Tente menos termos ou outra área.</div>'
+    body += "".join(card(r, now, seen, ncom) for r in rows) if rows else '<div class="empty">Nenhuma vaga com esses filtros. Tente menos termos ou outra área.</div>'
     body += pager(f, page, total) if total > PAGE_SIZE else ""
     return 200, "text/html; charset=utf-8", shell("JobFinder — Vagas de tecnologia", body, ctx)
 
@@ -270,7 +299,35 @@ def job_user_box(row, ctx, visit):
         state = ""
     return f'<aside class="userbox"><span>{esc(seen + opened)}</span> {state} {toggle}</aside>'
 
-def page_job(db, job_id, now, ctx, visit=None):
+def comments_section(row, ctx):
+    if not ctx.on:
+        return ""
+    items = ""
+    for c in ctx.accounts.comments_for(row["id"]):
+        mine = ctx.user and ctx.user["id"] == c["user_id"]
+        if mine:
+            act = post_form(f'/comentario/{c["id"]}/excluir', ctx.csrf, f'<input type="hidden" name="next" value="{esc("/vaga/" + str(row["id"]) + "#comentarios")}"><button class="linklike">Excluir</button>', "inline")
+        elif ctx.user:
+            act = post_form(f'/comentario/{c["id"]}/denunciar', ctx.csrf, f'<input type="hidden" name="next" value="{esc("/vaga/" + str(row["id"]) + "#comentarios")}"><button class="linklike">Denunciar</button>', "inline")
+        else:
+            act = ""
+        items += (f'<article class="comment"><header><strong>{esc(c["nickname"])}</strong> <span>{esc(ago(c["created_at"], time.time()))}</span> {act}</header>'
+                  f'<p>{esc(c["body"])}</p></article>')
+    if not items:
+        items = '<p class="co">Ninguém comentou ainda. Já passou por este processo seletivo? Conte como foi.</p>'
+    if not ctx.user:
+        compose = f'<p class="userbox"><a href="/entrar?next={esc("/vaga/" + str(row["id"]))}">Entre</a> ou <a href="/cadastro">crie uma conta</a> para comentar.</p>'
+    elif not ctx.user.get("nickname"):
+        compose = '<p class="userbox">Para comentar, defina um apelido público em <a href="/conta">Minha conta</a>. Seu e-mail nunca aparece.</p>'
+    elif ctx.user.get("banned"):
+        compose = ""
+    else:
+        compose = post_form(f'/vaga/{row["id"]}/comentar', ctx.csrf,
+                            f'<label>Seu comentário, como <strong>{esc(ctx.user["nickname"])}</strong><textarea name="body" required minlength="{acc.COMMENT_MIN}" maxlength="{acc.COMMENT_MAX}" rows="4" '
+                            'placeholder="Experiência com a empresa ou o processo seletivo. Sem links, e-mails ou telefones."></textarea></label><button>Publicar comentário</button>')
+    return f'<section class="comments" id="comentarios"><h2>Comentários</h2>{items}{compose}<p class="co small">Comentários são opiniões de usuários, não do JobFinder. Respeite as regras em <a href="/privacidade">Privacidade e termos</a>.</p></section>'
+
+def page_job(db, job_id, now, ctx, visit=None, error=""):
     row = db.execute("SELECT p.* FROM postings p WHERE p.id=?", (job_id,)).fetchone()
     if row is None:
         return 404, "text/html; charset=utf-8", shell("Vaga não encontrada", '<div class="empty">Vaga não encontrada.</div>', ctx)
@@ -284,7 +341,7 @@ def page_job(db, job_id, now, ctx, visit=None):
             f'<div class="chips">{chips(row)}</div>{notice}{apply}{job_user_box(row, ctx, visit)}{desc}'
             f'<dl class="meta"><dt>Publicada</dt><dd>{esc(day(row["posted_at"]) if row["posted_at"] else "não informado pela fonte")}</dd>'
             f'<dt>Vista pela 1ª vez</dt><dd>{esc(day(row["first_seen"]))}</dd><dt>Última verificação na fonte</dt><dd>{esc(ago(row["last_seen"], now))}</dd>'
-            f'<dt>Fonte</dt><dd>{esc(row["ats"].title())}</dd></dl></article>')
+            f'<dt>Fonte</dt><dd>{esc(row["ats"].title())}</dd></dl></article>{msg(error)}{comments_section(row, ctx)}')
     return 200, "text/html; charset=utf-8", shell(f'{row["title"]} — {row["company"]}', body, ctx, desc=f'{row["title"]} em {row["company"]} ({row["location"]})')
 
 def page_companies(db, q, now, ctx):
@@ -320,6 +377,8 @@ PRIVACY = """<h1>Privacidade e termos</h1>
 <li><strong>Senha</strong>, guardada apenas como hash (scrypt); nunca em texto.</li>
 <li><strong>Código de recuperação</strong>, guardado apenas como hash.</li>
 <li><strong>Histórico</strong>: vagas que você abriu aqui, se abriu o site da empresa e se marcou "me candidatei" (marcação sua), com datas.</li>
+<li><strong>Apelido público e comentários</strong>: o apelido e o texto dos comentários que você publica são públicos. Seu e-mail nunca é exibido. Ao excluir a conta, seus comentários são apagados.</li>
+<li><strong>Verificação anti-robô</strong>: no cadastro usamos o Cloudflare Turnstile, que processa dados técnicos do seu navegador para distinguir pessoas de robôs.</li>
 <li><strong>Cookie de sessão</strong> estritamente necessário para manter você logado (30 dias). Não usamos cookies de publicidade ou análise.</li></ul>
 <h2>Seus direitos (LGPD)</h2>
 <ul><li><strong>Acesso e portabilidade:</strong> em "Minha conta" você baixa todos os seus dados em JSON.</li>
@@ -328,6 +387,7 @@ PRIVACY = """<h1>Privacidade e termos</h1>
 <h2>Termos</h2>
 <ul><li>O serviço é gratuito e fornecido como está, sem garantia de disponibilidade das vagas.</li>
 <li>As vagas pertencem às empresas que as publicaram; o JobFinder apenas indica o link oficial.</li>
+<li><strong>Comentários:</strong> sem links, e-mails ou telefones, sem ofensas, assédio ou dados de terceiros. Comentários denunciados por várias pessoas são ocultados automaticamente e podem ser removidos, e contas abusivas podem ser bloqueadas.</li>
 <li>O e-mail não é verificado. Guarde seu código de recuperação: sem ele, não há como recuperar a senha.</li></ul>"""
 
 def page_static(title, content, ctx):
@@ -339,15 +399,18 @@ def msg(text, kind="error"):
 def field(name, label, kind="text", value="", extra=""):
     return f'<label>{esc(label)}<input type="{kind}" name="{name}" value="{esc(value)}" {extra}></label>'
 
-def page_register(ctx, error="", email="", nxt="/"):
+def page_register(ctx, error="", email="", nxt="/", nickname=""):
     inner = (field("email", "E-mail", "email", email, 'required maxlength="254" autocomplete="email"') +
              field("password", f"Senha (mínimo {acc.MIN_PASSWORD} caracteres)", "password", "", f'required minlength="{acc.MIN_PASSWORD}" maxlength="{acc.MAX_PASSWORD}" autocomplete="new-password"') +
+             field("nickname", "Apelido público (aparece nos seus comentários; nunca seu e-mail)", "text", nickname, 'required minlength="3" maxlength="24" autocomplete="nickname"') +
+             ('<div class="cf-turnstile" data-sitekey="' + esc(ctx.sitekey) + '"></div><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>' if ctx.sitekey else "") +
              '<label class="check"><input type="checkbox" name="aceito" value="1" required> <span>Li e aceito a <a href="/privacidade" target="_blank">política de privacidade e os termos</a>.</span></label>'
              f'<input type="hidden" name="next" value="{esc(nxt)}"><button>Criar conta gratuita</button>')
     body = (f'<article class="prose narrow"><h1>Criar conta</h1><p>Grátis e sem e-mail de confirmação. Você ganha um <strong>histórico das vagas que viu</strong> '
             f'e pode marcar onde se candidatou.</p>{msg(error)}{post_form("/cadastro", ctx.csrf, inner)}'
             '<p class="alt">Já tem conta? <a href="/entrar">Entrar</a></p></article>')
-    return 200 if not error else 400, "text/html; charset=utf-8", shell("Criar conta — JobFinder", body, ctx)
+    return (200 if not error else 400, "text/html; charset=utf-8", shell("Criar conta — JobFinder", body, ctx),
+            {"_csp": TURNSTILE_CSP} if ctx.sitekey else {})
 
 def page_login(ctx, error="", email="", nxt="/", status=200):
     inner = (field("email", "E-mail", "email", email, 'required autocomplete="email"') +
@@ -372,7 +435,7 @@ def page_recovery_code(ctx, code, headline):
             f'<p class="code">{esc(code)}</p><p><a class="cta" href="/">Começar a buscar vagas</a></p></article>')
     return 200, "text/html; charset=utf-8", shell(headline, body, ctx)
 
-def page_account(db, ctx, q, now):
+def page_account(db, ctx, q, now, notice=""):
     only = arg(q, "aba") == "candidaturas"
     page = page_number(q)
     rows, total = ctx.accounts.history(ctx.user["id"], only, PAGE_SIZE, (page - 1) * PAGE_SIZE)
@@ -402,7 +465,8 @@ def page_account(db, ctx, q, now):
         items = '<div class="empty">Nada por aqui ainda. As vagas que você abrir aparecem neste histórico.</div>'
     danger = post_form("/conta/excluir", ctx.csrf, field("password", "Confirme sua senha para excluir a conta", "password", "", 'required autocomplete="current-password"') +
                        '<button class="danger">Excluir minha conta e todo o histórico</button>')
-    body = (f'<h1>Minha conta</h1><p class="co">{esc(ctx.user["email"])}</p>{tabs}{items}'
+    nick = post_form("/conta/apelido", ctx.csrf, field("nickname", "Apelido público (usado nos comentários)", "text", ctx.user.get("nickname", ""), 'required minlength="3" maxlength="24"') + '<button class="ghost">Salvar apelido</button>')
+    body = (f'<h1>Minha conta</h1><p class="co">{esc(ctx.user["email"])}</p>{msg(notice)}<details{"" if ctx.user.get("nickname") else " open"}><summary>Apelido: {esc(ctx.user.get("nickname") or "não definido")}</summary>{nick}</details>{tabs}{items}'
             + (pager({"aba": "candidaturas"} if only else {}, page, total, "/conta") if total > PAGE_SIZE else "")
             + '<section class="prose"><h2>Seus dados</h2><p><a href="/conta/exportar">Baixar meus dados (JSON)</a></p>'
             + f'<details><summary>Excluir conta</summary>{danger}</details></section>')
@@ -516,7 +580,8 @@ def route_get(db, path, query, now, ctx):
             return resp(200, "application/json; charset=utf-8", data, {"Content-Disposition": 'attachment; filename="meus-dados-jobfinder.json"'})
     return 404, "text/plain; charset=utf-8", "Not found"
 
-def handler(db_path, trust_proxy=False, per_minute=120, users_db=None, secure_cookies=True, register_per_hour=10):
+def handler(db_path, trust_proxy=False, per_minute=120, users_db=None, secure_cookies=True, register_per_hour=10, turnstile=None, verify=None):
+    verify = verify or turnstile_verify
     limiter, cache = Limiter(per_minute), Cache()
     accounts = acc.Accounts(users_db, register_per_hour=register_per_hour) if users_db else None
 
@@ -529,7 +594,7 @@ def handler(db_path, trust_proxy=False, per_minute=120, users_db=None, secure_co
                         or self.client_address[0])
             return self.client_address[0]
 
-        def send(self, status, ctype, body, head=False, extra=None):
+        def send(self, status, ctype, body, head=False, extra=None, csp=None):
             data = body if isinstance(body, bytes) else body.encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", ctype)
@@ -537,7 +602,7 @@ def handler(db_path, trust_proxy=False, per_minute=120, users_db=None, secure_co
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "no-referrer")
-            self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+            self.send_header("Content-Security-Policy", csp or "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
             self.send_header("Vary", "Cookie")
             for k, v in (extra or {}).items():
                 self.send_header(k, v)
@@ -559,7 +624,7 @@ def handler(db_path, trust_proxy=False, per_minute=120, users_db=None, secure_co
         def context(self):
             token = self.token()
             user = accounts.user_for(token) if accounts and token else None
-            return Ctx(accounts, token if user else "", user), bool(token)
+            return Ctx(accounts, token if user else "", user, turnstile["sitekey"] if turnstile else ""), bool(token)
 
         def cookie(self, token, clear=False):
             base = f"{COOKIE}={'' if clear else token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={0 if clear else acc.SESSION_DAYS * 86400}"
@@ -568,8 +633,9 @@ def handler(db_path, trust_proxy=False, per_minute=120, users_db=None, secure_co
         def reply(self, result, head, private):
             status, ctype, body = result[:3]
             extra = dict(result[3]) if len(result) > 3 else {}
+            csp = extra.pop("_csp", None)
             extra.setdefault("Cache-Control", "no-store" if private or status != 200 else "public, max-age=60")
-            self.send(status, ctype, body, head, extra)
+            self.send(status, ctype, body, head, extra, csp)
 
         # ------------------------------------------------------------------ GET
         def serve(self, head):
@@ -627,8 +693,9 @@ def handler(db_path, trust_proxy=False, per_minute=120, users_db=None, secure_co
         def do_POST(self):
             form = self.read_form()                      # sempre esvazia o corpo (evita reset da conexão)
             p = urlsplit(self.path)
-            if accounts is None or p.path not in ("/cadastro", "/entrar", "/recuperar", "/sair", "/conta/excluir") and not (
-                    p.path.startswith("/vaga/") and p.path.endswith("/candidatura")):
+            if accounts is None or p.path not in ("/cadastro", "/entrar", "/recuperar", "/sair", "/conta/excluir", "/conta/apelido") and not (
+                    p.path.startswith("/vaga/") and p.path.endswith(("/candidatura", "/comentar"))
+                    or p.path.startswith("/comentario/") and p.path.endswith(("/excluir", "/denunciar"))):
                 return self.send(405, "text/plain; charset=utf-8", "Método não permitido", extra={"Allow": "GET, HEAD"})
             if not limiter.allow(self.client_ip()):
                 return self.send(429, "text/plain; charset=utf-8", "Muitas requisições.", extra={"Retry-After": "30"})
@@ -645,18 +712,22 @@ def handler(db_path, trust_proxy=False, per_minute=120, users_db=None, secure_co
             ip = self.client_ip()
             email = (form.get("email") or "").strip().lower()[:254]
             nxt = safe_next(form.get("next"))
+            nick = " ".join((form.get("nickname") or "").split())[:40]
             if path == "/cadastro":
                 if not accounts.register_ip.allow(ip):
-                    _, ctype, body = page_register(ctx, "Muitos cadastros deste endereço. Tente mais tarde.", email, nxt)
-                    return resp(429, ctype, body)
+                    return (429, *page_register(ctx, "Muitos cadastros deste endereço. Tente mais tarde.", email, nxt, nick)[1:])
+                if turnstile and not verify(turnstile["secret"], form.get("cf-turnstile-response", ""), ip):
+                    return page_register(ctx, "Não conseguimos confirmar que você é uma pessoa. Tente de novo.", email, nxt, nick)
                 if form.get("aceito") != "1":
-                    return page_register(ctx, "É preciso aceitar a política de privacidade.", email, nxt)
+                    return page_register(ctx, "É preciso aceitar a política de privacidade.", email, nxt, nick)
+                if not nick:
+                    return page_register(ctx, "Escolha um apelido público.", email, nxt, nick)
                 try:
-                    user_id, code = accounts.register(email, form.get("password", ""))
+                    user_id, code = accounts.register(email, form.get("password", ""), nick)
                 except acc.AccountError as exc:
-                    return page_register(ctx, str(exc), email, nxt)
+                    return page_register(ctx, str(exc), email, nxt, nick)
                 token = accounts.create_session(user_id)
-                status, ctype, body = page_recovery_code(Ctx(accounts, token, {"id": user_id, "email": email}), code, "Conta criada!")
+                status, ctype, body = page_recovery_code(Ctx(accounts, token, {"id": user_id, "email": email, "nickname": nick}), code, "Conta criada!")
                 return resp(status, ctype, body, self.cookie(token))
             if path == "/entrar":
                 if not (accounts.login_ip.check(ip) and accounts.login_email.check(email)):
@@ -692,7 +763,33 @@ def handler(db_path, trust_proxy=False, per_minute=120, users_db=None, secure_co
                     return resp(403, "text/html; charset=utf-8", shell("Senha incorreta", '<article class="prose"><h1>Senha incorreta</h1><p>A conta não foi excluída.</p><p><a href="/conta">Voltar</a></p></article>', ctx))
                 gone = shell("Conta excluída", '<article class="prose"><h1>Conta excluída</h1><p>Sua conta e todo o seu histórico foram apagados.</p><p><a href="/">Voltar às vagas</a></p></article>', Ctx(accounts))
                 return resp(200, "text/html; charset=utf-8", gone, self.cookie("", clear=True))
+            if path == "/conta/apelido":
+                try:
+                    accounts.set_nickname(ctx.user["id"], nick)
+                except acc.AccountError as exc:
+                    with closing(readonly(db_path)) as db:
+                        return (400, *page_account(db, ctx, {}, time.time(), str(exc))[1:])
+                return redirect("/conta")
+            if path.startswith("/comentario/"):
+                cid = path.split("/")[2]
+                if cid.isdigit() and len(cid) < 12:
+                    if path.endswith("/excluir"):
+                        accounts.delete_comment(ctx.user["id"], int(cid))
+                    elif accounts.report_hour.allow(ctx.user["id"]):
+                        accounts.report_comment(ctx.user["id"], int(cid), form.get("motivo", ""))
+                return redirect(safe_next(form.get("next")) if form.get("next") else "/")
             job_id = path.split("/")[2]
+            if path.endswith("/comentar") and job_id.isdigit():
+                with closing(readonly(db_path)) as db:
+                    row = db.execute("SELECT id,title,company FROM postings WHERE id=?", (int(job_id),)).fetchone()
+                    if row is None:
+                        return resp(404, "text/plain; charset=utf-8", "Not found")
+                    try:
+                        accounts.add_comment(ctx.user["id"], dict(row), form.get("body", ""))
+                    except acc.AccountError as exc:
+                        status, ctype, body = page_job(db, int(job_id), time.time(), ctx, accounts.visit(ctx.user["id"], int(job_id)), str(exc))
+                        return resp(400, ctype, body)
+                return redirect(f"/vaga/{int(job_id)}#comentarios")
             if job_id.isdigit():
                 accounts.set_applied(ctx.user["id"], int(job_id), form.get("marcar") == "1")
                 return redirect(f"/vaga/{int(job_id)}")
@@ -711,9 +808,11 @@ def main():
     p.add_argument("--port", type=int, default=18770)
     p.add_argument("--trust-proxy", action="store_true", help="usar CF-Connecting-IP para limites por IP")
     p.add_argument("--insecure-cookies", action="store_true", help="cookie sem Secure (apenas desenvolvimento em http)")
+    p.add_argument("--turnstile-file", default="", help="JSON {sitekey, secret} do Cloudflare Turnstile; ausente = desligado")
     p.add_argument("--rate", type=int, default=120, help="requisições por minuto por IP")
     a = p.parse_args()
-    server = ThreadingHTTPServer((a.host, a.port), handler(a.db, a.trust_proxy, a.rate, a.users_db or None, not a.insecure_cookies))
+    server = ThreadingHTTPServer((a.host, a.port), handler(a.db, a.trust_proxy, a.rate, a.users_db or None, not a.insecure_cookies,
+                                                      turnstile=load_turnstile(a.turnstile_file) if a.turnstile_file else None))
     print(f"JobFinder site: http://{a.host}:{a.port} (contas {'ligadas' if a.users_db else 'desligadas'})", flush=True)
     try:
         server.serve_forever()

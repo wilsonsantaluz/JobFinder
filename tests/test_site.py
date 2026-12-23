@@ -1,3 +1,4 @@
+import itertools
 import json
 import sqlite3
 import tempfile
@@ -29,6 +30,9 @@ def seed(path):
                    row, clock=lambda: now - 60)                                      # vaga nova depois do baseline
     db.commit()
     db.close()
+
+NICKS = (f"Pessoa{n}" for n in itertools.count())
+
 
 class SiteTests(unittest.TestCase):
     @classmethod
@@ -139,8 +143,6 @@ class LimiterTests(unittest.TestCase):
         self.assertEqual(jfsite.ago(1000, 1000 + 7200), "há 2 h")
         self.assertEqual(jfsite.ago(1000, 1000 + 86400 * 3), "há 3 dias")
 
-if __name__ == "__main__":
-    unittest.main()
 
 class PlaceFilterTests(SiteTests):
     """Reaproveita o servidor da classe base (sem contas) para testar estado/cidade."""
@@ -211,7 +213,7 @@ class AccountFlowTests(unittest.TestCase):
 
     def signup(self, email, password="senha-bem-longa-1"):
         b = Browser(self.base)
-        st, r, body = b.request("POST", "/cadastro", {"csrf": b.csrf("/cadastro"), "email": email, "password": password, "aceito": "1"})
+        st, r, body = b.request("POST", "/cadastro", {"csrf": b.csrf("/cadastro"), "email": email, "password": password, "aceito": "1", "nickname": next(NICKS)})
         return b, st, body
 
     def test_register_shows_recovery_code_once_and_sets_safe_cookie(self):
@@ -224,21 +226,21 @@ class AccountFlowTests(unittest.TestCase):
 
     def test_cookie_flags(self):
         b = Browser(self.base)
-        _, r, _ = b.request("POST", "/cadastro", {"csrf": b.csrf("/cadastro"), "email": "flags@example.com", "password": "senha-bem-longa-1", "aceito": "1"})
+        _, r, _ = b.request("POST", "/cadastro", {"csrf": b.csrf("/cadastro"), "email": "flags@example.com", "password": "senha-bem-longa-1", "aceito": "1", "nickname": next(NICKS)})
         cookie = r.getheader("Set-Cookie")
         self.assertIn("HttpOnly", cookie); self.assertIn("SameSite=Lax", cookie)
         secure = ThreadingHTTPServer(("127.0.0.1", 0), jfsite.handler(self.path, users_db=str(Path(self.tmp.name) / "u2.sqlite3")))
         threading.Thread(target=secure.serve_forever, daemon=True).start()
         try:
             sb = Browser(f"http://127.0.0.1:{secure.server_port}")
-            _, r, _ = sb.request("POST", "/cadastro", {"csrf": sb.csrf("/cadastro"), "email": "s@example.com", "password": "senha-bem-longa-1", "aceito": "1"})
+            _, r, _ = sb.request("POST", "/cadastro", {"csrf": sb.csrf("/cadastro"), "email": "s@example.com", "password": "senha-bem-longa-1", "aceito": "1", "nickname": next(NICKS)})
             self.assertIn("Secure", r.getheader("Set-Cookie"))
         finally:
             secure.shutdown(); secure.server_close()
 
     def test_validation_errors_and_terms(self):
         b = Browser(self.base)
-        f = lambda **kw: {"csrf": b.csrf("/cadastro"), "email": "v@example.com", "password": "senha-bem-longa-1", "aceito": "1", **kw}
+        f = lambda **kw: {"csrf": b.csrf("/cadastro"), "email": "v@example.com", "password": "senha-bem-longa-1", "aceito": "1", "nickname": next(NICKS), **kw}
         self.assertIn("pelo menos", b.request("POST", "/cadastro", f(password="curta"))[2])
         self.assertIn("e-mail válido", b.request("POST", "/cadastro", f(email="xx"))[2])
         self.assertIn("aceitar a política", b.request("POST", "/cadastro", f(aceito=""))[2])
@@ -351,7 +353,7 @@ class AccountFlowTests(unittest.TestCase):
             codes = []
             for i in range(4):
                 b = Browser(f"http://127.0.0.1:{srv.server_port}")
-                codes.append(b.request("POST", "/cadastro", {"csrf": b.csrf("/cadastro"), "email": f"r{i}@example.com", "password": "senha-bem-longa-1", "aceito": "1"})[0])
+                codes.append(b.request("POST", "/cadastro", {"csrf": b.csrf("/cadastro"), "email": f"r{i}@example.com", "password": "senha-bem-longa-1", "aceito": "1", "nickname": next(NICKS)})[0])
             self.assertEqual(codes, [200, 200, 429, 429])
         finally:
             srv.shutdown(); srv.server_close()
@@ -367,3 +369,135 @@ class AccountFlowTests(unittest.TestCase):
             self.assertNotIn("Entrar", b.request("GET", "/")[2])
         finally:
             srv.shutdown(); srv.server_close()
+
+
+class CommentSiteTests(AccountFlowTests):
+    """Reaproveita servidor e helpers; testa apelido, comentários e moderação pelo site."""
+    def user(self, email):
+        b, st, _ = self.signup(email)
+        self.assertEqual(st, 200)
+        return b
+    def comment(self, b, text):
+        return b.request("POST", f"/vaga/{self.job_id}/comentar", {"csrf": b.csrf(f"/vaga/{self.job_id}"), "body": text})
+    for _name in [n for n in dir(AccountFlowTests) if n.startswith("test_")]:
+        locals()[_name] = None
+
+    def test_signup_requires_nickname_and_rejects_duplicate(self):
+        b = Browser(self.base)
+        base = {"csrf": b.csrf("/cadastro"), "email": "semnick@example.com", "password": "senha-bem-longa-1", "aceito": "1"}
+        self.assertIn("apelido", b.request("POST", "/cadastro", base)[2])
+        b2, st, _ = self.signup("dup1@example.com")
+        nick = self.nick_of(b2)
+        st, _, body = Browser(self.base).request("POST", "/cadastro", {**base, "csrf": Browser(self.base).csrf("/cadastro"), "email": "dup2@example.com", "nickname": nick.upper()})
+        self.assertEqual(st, 400)
+    def nick_of(self, b):
+        import re
+        return re.search(r"Apelido: ([^<]+)</summary>", b.request("GET", "/conta")[2]).group(1)
+
+    def test_comment_flow_xss_links_and_visibility(self):
+        a = self.user("coment1@example.com")
+        st, r, _ = self.comment(a, "Processo <b>rápido</b> & justo")
+        self.assertEqual((st, r.getheader("Location")), (303, f"/vaga/{self.job_id}#comentarios"))
+        page = Browser(self.base).request("GET", f"/vaga/{self.job_id}")[2]               # anônimo também lê
+        self.assertIn("Processo &lt;b&gt;rápido&lt;/b&gt; &amp; justo", page)
+        self.assertNotIn("<b>rápido</b>", page)
+        self.assertNotIn("coment1@example.com", page)
+        self.assertIn("para comentar", page)
+        st, _, body = self.comment(a, "veja meu site https://golpe.com")
+        self.assertEqual(st, 400)
+        self.assertIn("Links", body)
+        self.assertEqual(Browser(self.base).request("POST", f"/vaga/{self.job_id}/comentar", {"body": "anônimo tentando"})[0], 403)
+        self.assertEqual(self.comment(a, "x")[0], 400)
+        self.assertEqual(self.comment(a, "texto repetido de propósito")[0], 303)
+        st, _, body = self.comment(a, "texto repetido de propósito")                # duplicado é rejeitado
+        self.assertEqual(st, 400)
+        self.assertIn("já publicou", body)
+
+    def test_delete_own_and_report_others(self):
+        a, b = self.user("coment2@example.com"), self.user("coment3@example.com")
+        self.comment(a, "comentário do autor A")
+        page = b.request("GET", f"/vaga/{self.job_id}")[2]
+        import re
+        cid = re.search(r"/comentario/(\d+)/denunciar(?:(?!</article>).)*comentário do autor A", page, re.S).group(1)
+        nxt = f"/vaga/{self.job_id}#comentarios"
+        self.assertEqual(b.request("POST", f"/comentario/{cid}/excluir", {"csrf": b.csrf("/"), "next": nxt})[0], 303)
+        self.assertIn("comentário do autor A", a.request("GET", f"/vaga/{self.job_id}")[2])      # não é dono: não apagou
+        self.assertIn(f"/comentario/{cid}/excluir", a.request("GET", f"/vaga/{self.job_id}")[2])  # dono vê Excluir
+        self.assertEqual(a.request("POST", f"/comentario/{cid}/excluir", {"csrf": a.csrf("/"), "next": nxt})[0], 303)
+        self.assertNotIn("comentário do autor A", a.request("GET", f"/vaga/{self.job_id}")[2])
+        self.assertEqual(b.request("POST", "/comentario/abc/denunciar", {"csrf": b.csrf("/")})[0], 303)
+
+    def test_comment_without_nickname_and_nickname_change(self):
+        a = self.user("coment4@example.com")
+        from contextlib import closing
+        with closing(sqlite3.connect(str(Path(self.tmp.name) / "u.sqlite3"))) as db:
+            db.execute("UPDATE users SET nickname='',nick_key='' WHERE email='coment4@example.com'")
+            db.commit()
+        self.assertIn("apelido público", a.request("GET", f"/vaga/{self.job_id}")[2])
+        self.assertEqual(self.comment(a, "tentando sem apelido")[0], 400)
+        st, r, _ = a.request("POST", "/conta/apelido", {"csrf": a.csrf("/conta"), "nickname": "Novo Apelido"})
+        self.assertEqual(st, 303)
+        self.assertEqual(self.comment(a, "agora com apelido")[0], 303)
+        self.assertIn("Novo Apelido", a.request("GET", f"/vaga/{self.job_id}")[2])      # anônimos veem após o cache de 30 s
+        self.assertEqual(a.request("POST", "/conta/apelido", {"csrf": a.csrf("/conta"), "nickname": "ab"})[0], 400)
+
+    def test_comment_badge_on_home_and_export(self):
+        a = self.user("coment5@example.com")
+        self.comment(a, "comentário para o contador")
+        self.assertIn("💬", Browser(self.base).request("GET", "/")[2])
+        self.assertIn("comentário para o contador", a.request("GET", "/conta/exportar")[2])
+
+
+class TurnstileTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = str(Path(self.tmp.name) / "t.sqlite3")
+        seed(self.path)
+        self.calls = []
+        def fake(secret, token, ip=""):
+            self.calls.append((secret, token))
+            return token == "bom"
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), jfsite.handler(self.path, per_minute=10000, users_db=str(Path(self.tmp.name) / "u.sqlite3"),
+                                          secure_cookies=False, register_per_hour=1000, turnstile={"sitekey": "SITE123", "secret": "SEC456"}, verify=fake))
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.base = f"http://127.0.0.1:{self.server.server_port}"
+    def tearDown(self):
+        self.server.shutdown(); self.server.server_close(); self.tmp.cleanup()
+
+    def test_widget_csp_and_verification(self):
+        b = Browser(self.base)
+        st, r, page = b.request("GET", "/cadastro")
+        self.assertIn('data-sitekey="SITE123"', page)
+        self.assertIn("challenges.cloudflare.com/turnstile/v0/api.js", page)
+        self.assertIn("script-src https://challenges.cloudflare.com", r.getheader("Content-Security-Policy"))
+        self.assertNotIn("challenges.cloudflare.com", Browser(self.base).request("GET", "/entrar")[1].getheader("Content-Security-Policy"))
+        self.assertNotIn("script-src", Browser(self.base).request("GET", "/")[1].getheader("Content-Security-Policy"))
+        form = {"csrf": b.csrf("/cadastro"), "email": "ts@example.com", "password": "senha-bem-longa-1", "aceito": "1", "nickname": "Turno Um"}
+        for token in (None, "ruim"):
+            st, r, body = b.request("POST", "/cadastro", {**form, **({"cf-turnstile-response": token} if token else {})})
+            self.assertEqual(st, 400)
+            self.assertIn("pessoa", body)
+            self.assertIn("script-src https://challenges.cloudflare.com", r.getheader("Content-Security-Policy"))   # re-renderizado com widget
+        st, r, _ = b.request("POST", "/cadastro", {**form, "cf-turnstile-response": "bom"})
+        self.assertEqual(st, 200)
+        self.assertEqual(self.calls[-1], ("SEC456", "bom"))
+        self.assertNotIn("cf-turnstile", Browser(self.base).request("GET", "/entrar")[2])
+
+    def test_disabled_without_keys_and_loader(self):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), jfsite.handler(self.path, per_minute=10000, users_db=str(Path(self.tmp.name) / "u2.sqlite3"), secure_cookies=False))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            page = Browser(f"http://127.0.0.1:{server.server_port}").request("GET", "/cadastro")
+            self.assertNotIn("cf-turnstile", page[2])
+            self.assertNotIn("script-src", page[1].getheader("Content-Security-Policy"))
+        finally:
+            server.shutdown(); server.server_close()
+        f = Path(self.tmp.name) / "ts.json"
+        self.assertIsNone(jfsite.load_turnstile(f))
+        f.write_text("lixo"); self.assertIsNone(jfsite.load_turnstile(f))
+        f.write_text('{"sitekey":"a"}'); self.assertIsNone(jfsite.load_turnstile(f))
+        f.write_text('{"sitekey":"a","secret":"b"}'); self.assertEqual(jfsite.load_turnstile(f), {"sitekey": "a", "secret": "b"})
+        self.assertFalse(jfsite.turnstile_verify("s", ""))                      # sem token nem consulta rede
+
+if __name__ == "__main__":
+    unittest.main()

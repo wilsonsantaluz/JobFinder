@@ -136,5 +136,98 @@ class LimiterTests(unittest.TestCase):
         self.assertTrue(lim.allow("k", 11))
         self.assertTrue(lim.check("outro", 2))
 
+
+class CommentTests(unittest.TestCase):
+    def setUp(self):
+        self.clock = Clock()
+        self.tmp, self.a = make(self.clock)
+        self.u1, _ = self.a.register("um@x.com", "senha-bem-longa-1", "Maria Dev")
+        self.u2, _ = self.a.register("dois@x.com", "senha-bem-longa-1", "João_QA")
+        self.u3, _ = self.a.register("tres@x.com", "senha-bem-longa-1", "Ana Ops")
+        self.u4, _ = self.a.register("quatro@x.com", "senha-bem-longa-1", "Rui Data")
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_nickname_rules(self):
+        for bad in ("ab", "x" * 25, "<script>", "admin", "ADMIN", "  ", "a@b.com", "12345678901"):
+            with self.assertRaises(acc.AccountError, msg=bad):
+                acc.check_nickname(bad)
+        with self.assertRaises(acc.AccountError):
+            self.a.register("novo@x.com", "senha-bem-longa-1", "maria dev")        # igual, sem caixa
+        with self.assertRaises(acc.AccountError):
+            self.a.register("novo@x.com", "senha-bem-longa-1", "Maríá-Dev")        # igual, sem acento e pontuação
+        with self.assertRaises(acc.AccountError):
+            self.a.set_nickname(self.u2, "Maria  Dev")
+        self.a.set_nickname(self.u2, "João QA")
+        self.assertEqual(self.a.user_for(self.a.create_session(self.u2))["nickname"], "João QA")
+
+    def test_comment_content_rules(self):
+        for bad in ("oi", "x" * 1001, "veja https://golpe.com", "acesse www.site.com", "meu site é golpe.io", "me chame em fulano@mail.com",
+                    "zap (11) 98888-7777"):
+            with self.assertRaises(acc.AccountError, msg=bad):
+                self.a.add_comment(self.u1, POSTING, bad)
+        cid = self.a.add_comment(self.u1, POSTING, "Processo rápido,\n\n\n\nboa conversa técnica.  ")
+        got = self.a.comments_for(7)
+        self.assertEqual([(c["id"], c["nickname"], c["body"]) for c in got], [(cid, "Maria Dev", "Processo rápido,\n\nboa conversa técnica.")])
+        self.assertNotIn("email", got[0])
+        self.assertEqual(self.a.comment_counts([7, 8]), {7: 1})
+
+    def test_needs_nickname_ban_duplicate_and_rate_limit(self):
+        with self.a.db() as db:
+            db.execute("UPDATE users SET nickname='',nick_key='' WHERE id=?", (self.u3,))
+        with self.assertRaises(acc.AccountError):
+            self.a.add_comment(self.u3, POSTING, "sem apelido não pode")
+        self.a.set_banned("dois@x.com", True)
+        with self.assertRaises(acc.AccountError):
+            self.a.add_comment(self.u2, POSTING, "banido não comenta")
+        self.a.add_comment(self.u1, POSTING, "primeiro comentário")
+        with self.assertRaises(acc.AccountError):
+            self.a.add_comment(self.u1, POSTING, "primeiro comentário")
+        for i in range(4):
+            self.a.add_comment(self.u1, POSTING, f"comentário número {i}")
+        with self.assertRaises(acc.AccountError):
+            self.a.add_comment(self.u1, POSTING, "o sexto na mesma hora")
+
+    def test_report_hides_after_three_distinct_users_and_moderation(self):
+        cid = self.a.add_comment(self.u1, POSTING, "comentário polêmico")
+        self.assertFalse(self.a.report_comment(self.u1, cid))                  # não denuncia o próprio
+        self.assertTrue(self.a.report_comment(self.u2, cid))
+        self.assertTrue(self.a.report_comment(self.u2, cid))                   # repetido não conta
+        self.assertEqual(len(self.a.comments_for(7)), 1)
+        self.a.report_comment(self.u3, cid)
+        self.assertEqual(len(self.a.comments_for(7)), 1)
+        self.a.report_comment(self.u4, cid)
+        self.assertEqual(self.a.comments_for(7), [])
+        self.assertEqual(self.a.comment_counts([7]), {})
+        flagged = self.a.flagged()
+        self.assertEqual((flagged[0]["id"], flagged[0]["reports"], flagged[0]["status"]), (cid, 3, "hidden"))
+        self.assertTrue(self.a.set_comment_status(cid, "visible"))
+        self.assertEqual(len(self.a.comments_for(7)), 1)
+        self.assertEqual(self.a.flagged(), [])                                 # denúncias zeradas
+        self.a.set_banned("um@x.com", True)
+        self.assertEqual(self.a.comments_for(7), [])                           # banido some do site
+        self.a.set_banned("um@x.com", False)
+        self.assertTrue(self.a.set_comment_status(cid, "delete"))
+        self.assertEqual(self.a.comments_for(7), [])
+
+    def test_only_author_deletes_export_and_cascade(self):
+        cid = self.a.add_comment(self.u1, POSTING, "meu comentário")
+        self.assertFalse(self.a.delete_comment(self.u2, cid))
+        self.assertEqual(self.a.export(self.u1)["comentarios"][0]["body"], "meu comentário")
+        self.assertEqual(self.a.export(self.u1)["conta"]["nickname"], "Maria Dev")
+        self.assertTrue(self.a.delete_user(self.u1, "senha-bem-longa-1"))
+        self.assertEqual(self.a.comments_for(7), [])
+
+    def test_old_database_is_migrated(self):
+        path = Path(self.tmp.name) / "old.sqlite3"
+        with closing(sqlite3.connect(path)) as db:
+            db.executescript("CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, pw_hash TEXT NOT NULL, recovery_hash TEXT NOT NULL, created_at REAL NOT NULL, last_login REAL);"
+                             "INSERT INTO users(email,pw_hash,recovery_hash,created_at) VALUES('velho@x.com','x','y',1);")
+            db.commit()
+        a = acc.Accounts(path, Clock())
+        with a.db() as db:
+            self.assertEqual(db.execute("SELECT nickname,banned FROM users").fetchone()[:], ("", 0))
+        a.set_nickname(1, "Pessoa Antiga")
+
 if __name__ == "__main__":
     unittest.main()

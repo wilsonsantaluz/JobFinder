@@ -23,8 +23,9 @@ services:
     container_name: jobfinder-site
     restart: unless-stopped
     depends_on: [catalog]
-    command: ["python","publicsite.py","--db","/var/lib/jobfinder/jobfinder.sqlite3","--users-db","/var/lib/jobfinder/users.sqlite3","--host","0.0.0.0","--port","18770","--trust-proxy","--rate","120"]
-    volumes: ["jobfinder-data:/var/lib/jobfinder"]
+    command: ["python","publicsite.py","--db","/var/lib/jobfinder/jobfinder.sqlite3","--users-db","/var/lib/jobfinder/users.sqlite3","--host","0.0.0.0","--port","18770","--trust-proxy","--rate","120","--turnstile-file","/edge/turnstile.json"]
+    # /edge/turnstile.json ({"sitekey","secret"}) fica só no volume, fora do git; sem o arquivo o Turnstile fica desligado.
+    volumes: ["jobfinder-data:/var/lib/jobfinder","jobfinder-edge:/edge:ro"]
     mem_limit: 256m
   auth:
     # Proxy com senha (basic auth) na frente do dashboard; config no volume jobfinder-edge.
