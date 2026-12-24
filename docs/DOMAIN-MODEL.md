@@ -9,13 +9,13 @@ Este documento descreve os *bounded contexts*, os schemas dos dois bancos SQLite
 | **Taxonomia e Evidência** | `jobfinder/domain/` | — (puro) | Classificar vagas (tecnologia, área, senioridade, modalidade, local, tags) e avaliar evidência de candidatura em HTML. |
 | **Descoberta de Empregadores** | `jobfinder/ingestion/discovery.py`, `directories.py`, `queue.py`, `catalog.py` | `jobfinder.sqlite3` | Fila persistente com leases, extração de diretórios setoriais, visitas institucionais e detecção de páginas de carreira. |
 | **Coleta de Vagas (ATS)** | `jobfinder/ingestion/ats/` | `jobfinder.sqlite3` | Adaptadores de APIs/páginas públicas, sondagem de boards com validação de identidade e política conservadora de frescor. |
-| **Consulta Pública** | `jobfinder/web/public/` | `jobfinder.sqlite3` (RO) | Busca, facetas por UF/cidade, detalhe, API JSON, feed Atom, `robots.txt` e `sitemap.xml`. |
-| **Operação Interna** | `jobfinder/web/dashboard/` | `jobfinder.sqlite3` (RO) | Métricas de cobertura, fila, boards ATS, fontes de carreira e rodadas do catálogo. |
+| **Consulta Pública** | `jobfinder/api/public/` + `web/` | `jobfinder.sqlite3` (RO) | Busca, facetas por UF/cidade, detalhe, API JSON, feed Atom, `robots.txt` e `sitemap.xml`. |
+| **Operação Interna** | `jobfinder/api/dashboard/` + `web/` | `jobfinder.sqlite3` (RO) | Métricas de cobertura, fila, boards ATS, fontes de carreira e rodadas do catálogo. |
 | **Contas e Comunidade** | `jobfinder/accounts/` | `users.sqlite3` | Cadastro, sessões, recuperação sem e-mail, histórico de vagas, candidatura manual, comentários e denúncias (LGPD). |
 
 ## Diagrama ER — `jobfinder.sqlite3`
 
-Gravado exclusivamente por `jobfinder/ingestion/`. Aberto com `mode=ro` + `PRAGMA query_only=ON` por `web/public` e `web/dashboard`.
+Gravado exclusivamente por `jobfinder/ingestion/`. Aberto com `mode=ro` + `PRAGMA query_only=ON` por `api/public` e `api/dashboard`.
 
 ```mermaid
 erDiagram
