@@ -2,11 +2,10 @@ import sqlite3
 import unittest
 from unittest.mock import Mock
 from urllib.error import HTTPError
-from catalog_service import (
-    connect, initialize, claim, finish, process, enqueue, status, table_members,
-    acate_links, profile_websites, cycle, export_csv
-)
-from company_discovery import run_discovery
+from jobfinder.ingestion.catalog import connect, initialize, process, status, cycle, export_csv
+from jobfinder.ingestion.directories import table_members, acate_links, profile_websites
+from jobfinder.ingestion.queue import claim, finish, enqueue
+from jobfinder.ingestion.discovery import run_discovery
 from tempfile import TemporaryDirectory
 from pathlib import Path
 

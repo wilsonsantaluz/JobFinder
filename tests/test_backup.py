@@ -3,7 +3,8 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
-import backup
+from jobfinder.cli import backup as backup_cli
+from jobfinder.infra import backup
 
 
 class BackupTests(unittest.TestCase):
@@ -34,8 +35,8 @@ class BackupTests(unittest.TestCase):
             with self.assertRaises(sqlite3.Error):
                 backup.backup_once(bad, Path(tmp) / "bk")
             self.assertEqual(list((Path(tmp) / "bk").glob("*")), [])
-            self.assertEqual(backup.main(["--src", str(bad), "--dest", str(Path(tmp) / "bk")]), 1)
-            self.assertEqual(backup.main(["--src", str(Path(tmp) / "nao-existe"), "--dest", str(Path(tmp) / "bk")]), 0)
+            self.assertEqual(backup_cli.main(["--src", str(bad), "--dest", str(Path(tmp) / "bk")]), 1)
+            self.assertEqual(backup_cli.main(["--src", str(Path(tmp) / "nao-existe"), "--dest", str(Path(tmp) / "bk")]), 0)
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
-import accounts as acc
+from jobfinder import accounts as acc
 
 class Clock:
     def __init__(self, t=1_000_000.0):

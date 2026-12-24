@@ -25,7 +25,7 @@ Abra http://localhost:18765. O painel está vinculado somente ao loopback, não 
     sudo systemctl status jobfinder-catalog jobfinder-dashboard --no-pager
     sudo journalctl -u jobfinder-catalog -n 80 --no-pager
     sudo journalctl -u jobfinder-dashboard -n 80 --no-pager
-    sudo -u jobfinder python3 /opt/jobfinder/catalog_service.py --db /var/lib/jobfinder/jobfinder.sqlite3 status
+    sudo -u jobfinder env PYTHONPATH=/opt/jobfinder python3 -m jobfinder catalog --db /var/lib/jobfinder/jobfinder.sqlite3 status
 
 Confirme status dos serviços, resposta do health check e a primeira rodada. A coleta pode demorar conforme o número de empresas e limites por host. Erros de fonte permanecem na fila de retry; não reportar vagas como confirmadas por simples existência.
 

@@ -8,8 +8,9 @@ from urllib.request import urlopen
 from urllib.error import HTTPError
 from http.server import ThreadingHTTPServer
 from contextlib import closing
-from catalog_service import connect, initialize, heading_members
-from dashboard import handler, readonly, render, metrics
+from jobfinder.ingestion.catalog import connect, initialize
+from jobfinder.ingestion.directories import heading_members
+from jobfinder.web.dashboard import handler, readonly, render, metrics
 
 class DashboardTests(unittest.TestCase):
     def setUp(self):

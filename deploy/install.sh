@@ -34,7 +34,7 @@ if ! id jobfinder >/dev/null 2>&1; then
   useradd --system --user-group --home-dir "$DATA" --shell /usr/sbin/nologin jobfinder
 fi
 install -d -m 0750 -o jobfinder -g jobfinder "$DATA"
-runuser -u jobfinder -- python3 "$APP/catalog_service.py" --db "$DATA/jobfinder.sqlite3" --config "$APP/discovery_sources.json" init
+runuser -u jobfinder -- env PYTHONPATH="$APP" python3 -m jobfinder catalog --db "$DATA/jobfinder.sqlite3" --config "$APP/config/discovery_sources.json" init
 # Only JobFinder units are touched. No reverse proxy, firewall or existing sites modified.
 install -m 0644 deploy/jobfinder-catalog.service /etc/systemd/system/jobfinder-catalog.service
 install -m 0644 deploy/jobfinder-dashboard.service /etc/systemd/system/jobfinder-dashboard.service

@@ -1,10 +1,7 @@
 """Classificação determinística de vagas de tecnologia (PT/EN). Sem IA, sem rede."""
 import re
-import unicodedata
 
-def norm(value):
-    return "".join(c for c in unicodedata.normalize("NFKD", str(value or "").casefold())
-                   if not unicodedata.combining(c))
+from jobfinder.domain.text import norm
 
 # Cargos que não são tecnologia da informação, mesmo contendo "engenheiro"/"engineer"/"analista".
 NOT_TECH = re.compile(
@@ -61,6 +58,7 @@ SENIORITY_LABELS = {
 }
 REMOTE_LABELS = {"remote": "Remoto", "hybrid": "Híbrido", "onsite": "Presencial"}
 
+
 def is_tech(title, department=""):
     t = norm(title)
     if not t.strip():
@@ -78,6 +76,7 @@ def is_tech(title, department=""):
     return bool(re.search(r"\b(engineering|engenharia de software|tecnologia da informacao|technology|desenvolvimento de (software|sistemas)|data|dados|\bti\b)\b", d)) and \
         bool(re.search(r"\b(specialist|especialista|analista|analyst)\b", t))
 
+
 def family(title, department=""):
     t = norm(title)
     for name, rx in FAMILY_RE:
@@ -88,6 +87,7 @@ def family(title, department=""):
         if rx.search(d):
             return name
     return "other_tech"
+
 
 def seniority(title):
     t = norm(title)
@@ -109,6 +109,7 @@ def seniority(title):
         return {1: "junior", 2: "mid", 3: "senior", 4: "staff", 5: "staff"}.get(level, "")
     return ""
 
+
 def remote_kind(*texts, flag=None, workplace=None):
     """Retorna remote/hybrid/onsite ou '' quando não há evidência."""
     w = norm(workplace or "")
@@ -128,11 +129,13 @@ def remote_kind(*texts, flag=None, workplace=None):
         return "onsite"
     return ""
 
+
 BR_WORDS = re.compile(r"\b(brasil|brazil|sao paulo|rio de janeiro|belo horizonte|curitiba|porto alegre|florianopolis|campinas|recife|"
                       r"brasilia|fortaleza|salvador|goiania|manaus|belem|vitoria|natal|joinville|blumenau|uberlandia|ribeirao preto|"
                       r"santos|osasco|barueri|sao jose dos campos|maringa|londrina|cuiaba|campo grande|joao pessoa|maceio|teresina|"
                       r"aracaju|sao luis|palmas|porto velho|rio branco|macapa|boa vista|niteroi|jundiai|sorocaba)\b")
 BR_UF = re.compile(r"(,|\-|/)\s*(sp|rj|mg|rs|pr|sc|ba|go|df|pe|ce|es|am|pa|mt|ms|pb|rn|al|se|pi|ma|to|ro|ac|ap|rr)\b")
+
 
 def country_of(location, hint=""):
     h = norm(hint)
@@ -145,9 +148,11 @@ def country_of(location, hint=""):
         return h.upper()
     return ""
 
+
 def is_global_remote(location, remote):
     """Vaga remota sem país específico (candidato do Brasil pode se interessar, mas confirme elegibilidade)."""
     return remote == "remote" and not country_of(location)
+
 
 def tags(title, description=""):
     blob = norm(title + " " + description[:1500])
@@ -162,6 +167,7 @@ def tags(title, description=""):
         if re.search(rx, blob):
             found.append(tag)
     return ",".join(found)
+
 
 # ------------------------------------------------------------------ local (cidade / UF)
 BR_STATES = {
@@ -182,6 +188,7 @@ _CITY_UF = {
 }
 _NOT_CITY = re.compile(r"^(brasil|brazil|br|remote|remoto|hybrid|hibrido|on.?site|presencial|anywhere|latam|latin america|home ?office|"
                        r"(remote|remoto|hybrid|hibrido)\b.*|worldwide|global|n/?a|-+)$")
+
 
 def parse_place(location, country=""):
     """(cidade, UF) de um texto de localização brasileiro. Retorna ('','') quando não há evidência."""

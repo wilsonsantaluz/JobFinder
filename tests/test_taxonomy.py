@@ -1,5 +1,5 @@
 import unittest
-import taxonomy as t
+from jobfinder.domain import taxonomy as t
 
 class TaxonomyTests(unittest.TestCase):
     def test_tech_detection(self):

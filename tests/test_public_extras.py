@@ -3,10 +3,11 @@ import tempfile
 import threading
 import time
 import unittest
-from http.server import ThreadingHTTPServer
 from pathlib import Path
-import mailer
-import publicsite as jfsite
+
+from jobfinder import paths
+from jobfinder.infra import mailer
+from jobfinder.web import public as jfsite
 from tests.test_site import Browser, seed
 
 MAIL = {"host": "smtp.invalid", "port": 587, "username": "robo@example.com", "password": "x", "to": "dono@example.com"}
@@ -56,7 +57,7 @@ class ExtrasTests(unittest.TestCase):
         self.assertEqual(r.getheader("Cache-Control"), "no-store")
         self.assertEqual(r.getheader("Cloudflare-CDN-Cache-Control"), "no-store")
         self.assertNotEqual(r.getheader("Content-Type"), "image/jpeg")
-        self.assertFalse((Path(jfsite.__file__).with_name("assets") / "wilson.jpg").exists())
+        self.assertFalse((paths.ASSETS_DIR / "wilson.jpg").exists())
 
     def test_removed_contact_endpoint(self):
         b = Browser(self.base)

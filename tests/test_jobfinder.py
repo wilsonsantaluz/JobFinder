@@ -2,7 +2,9 @@ import sqlite3
 import unittest
 from unittest.mock import Mock
 from urllib.error import HTTPError
-from jobfinder import (SCHEMA, assess, candidate, check_url, classify_application, scan_board)
+from jobfinder.domain.evidence import candidate, classify_application
+from jobfinder.infra.http_client import check_url
+from jobfinder.ingestion.legacy_greenhouse import SCHEMA, assess, scan_board
 
 FORM = '<form><input name="email"><input name="resume" type="file"><button type="submit">Enviar</button></form>'
 

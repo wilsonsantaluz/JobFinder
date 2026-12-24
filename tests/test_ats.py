@@ -2,7 +2,7 @@ import json
 import sqlite3
 import unittest
 from urllib.error import HTTPError
-import ats
+from jobfinder.ingestion import ats
 
 class Fake:
     """Cliente falso: mapeia URL -> texto ou exceção."""
@@ -182,7 +182,7 @@ class CycleIntegration(unittest.TestCase):
     def test_cycle_syncs_postings_with_seeds(self):
         import tempfile
         from pathlib import Path
-        import catalog_service as cs
+        from jobfinder.ingestion import catalog as cs
         with tempfile.TemporaryDirectory() as d:
             seeds = Path(d) / "seeds.json"
             seeds.write_text(json.dumps({"boards": [{"ats": "greenhouse", "board": "acme", "company": "Acme"}]}), encoding="utf-8")

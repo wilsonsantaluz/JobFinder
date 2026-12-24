@@ -2,8 +2,10 @@ import json
 import sqlite3
 import unittest
 from unittest.mock import Mock
-from company_discovery import (
- SCHEMA_KB, add_company, career_links, member_links, safe_url, run_discovery, adapter_for
+from jobfinder.infra.http_client import safe_url
+from jobfinder.ingestion.directories import member_links
+from jobfinder.ingestion.discovery import (
+ SCHEMA_KB, add_company, career_links, run_discovery, adapter_for
 )
 
 DIRECTORY = """<a href="https://www.acme.com.br/" aria-label="Acessar o site de Acme (abre em nova aba)">Site</a>

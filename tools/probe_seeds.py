@@ -1,9 +1,13 @@
-"""Sonda slugs conhecidos nos ATS públicos e grava os que existem em ats_seeds.json.
-Uso: python tools/probe_seeds.py slugs.txt saida.json   (uma empresa por linha: slug[|Nome])"""
-import json, sys
-sys.path.insert(0, ".")
-from jobfinder import Client
-import ats
+"""Sonda slugs conhecidos nos ATS públicos e grava os que existem em config/ats_seeds.json.
+Uso: python tools/probe_seeds.py slugs.txt config/ats_seeds.json   (uma empresa por linha: slug[|Nome])"""
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from jobfinder.infra.http_client import Client
+from jobfinder.ingestion import ats
+
 
 def main(src, out):
     client = Client(interval=0.6)
@@ -29,4 +33,6 @@ def main(src, out):
     json.dump({"boards": [{k: b[k] for k in ("ats", "board", "company")} for b in boards]}, open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     print("boards:", len(boards))
 
-main(sys.argv[1], sys.argv[2])
+
+if __name__ == "__main__":
+    main(sys.argv[1], sys.argv[2])

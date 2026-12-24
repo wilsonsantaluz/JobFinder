@@ -6,7 +6,7 @@ A interface pública combina uma busca orientada a resultados com uma identidade
 
 - Símbolo original em `assets/brand.svg`: lupa com um check, representando busca e verificação. O mesmo arquivo é o favicon.
 - Índigo para ações e navegação; verde reservado a confirmação; âmbar para avisos; vermelho para operações destrutivas.
-- Superfícies claras e escuras em `site.css`, selecionadas automaticamente por `prefers-color-scheme`. As cores semânticas são tokens; não criar paletas particulares nas páginas.
+- Superfícies claras e escuras em `jobfinder/web/static/site.css`, selecionadas automaticamente por `prefers-color-scheme`. As cores semânticas são tokens; não criar paletas particulares nas páginas.
 - Tipografia do sistema, espaçamento responsivo, cantos de 10/18 px, foco visível e transições suaves. A preferência `prefers-reduced-motion` desativa as transições.
 - Marcas de empresa usam iniciais determinísticas, não logotipos oficiais inventados nem imagens de terceiros.
 
@@ -14,11 +14,11 @@ A interface pública combina uma busca orientada a resultados com uma identidade
 
 | Componente | Onde |
 |---|---|
-| Símbolo, ícones, marcas de empresa, métricas | `site_ui.py`, `assets/brand.svg` |
-| Header, navegação, rodapé, skip link | `publicsite.shell` |
-| Busca, filtros e ordenação | `publicsite.form` |
-| Cards de vagas, empresas, estados vazios | `publicsite.card`, `page_companies`, `site.css` |
-| Detalhes, histórico, comentários, formulários | Funções `page_*` em `publicsite.py` |
+| Símbolo, ícones, marcas de empresa, métricas | `jobfinder/web/public/ui.py`, `assets/brand.svg` |
+| Header, navegação, rodapé, skip link | `jobfinder.web.public.ui.shell` |
+| Busca, filtros e ordenação | `jobfinder.web.public.ui.form` |
+| Cards de vagas, empresas, estados vazios | `jobfinder.web.public.ui.card`, `jobfinder.web.public.pages.page_companies`, `jobfinder/web/static/site.css` |
+| Detalhes, histórico, comentários, formulários | Funções `page_*` em `jobfinder/web/public/pages.py` |
 
 A busca usa um único formulário GET. Controles externos na sidebar de filtros e na ordenação pertencem ao formulário via atributo HTML `form="job-search"`. Isso mantém filtros combinados, paginação, URLs compartilháveis, API e feed existentes. Estado/cidade mantém a seleção em duas etapas: aplicar o estado para listar suas cidades.
 

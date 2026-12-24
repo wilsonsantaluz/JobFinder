@@ -8,7 +8,7 @@ import unittest
 from urllib.request import urlopen
 from xml.etree import ElementTree
 
-import publicsite
+from jobfinder.web import public as publicsite
 from tests.test_site import seed
 
 

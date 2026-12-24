@@ -5,7 +5,7 @@ services:
     image: jobfinder:latest
     container_name: jobfinder-catalog
     restart: unless-stopped
-    command: ["python","catalog_service.py","--db","/var/lib/jobfinder/jobfinder.sqlite3","--config","discovery_sources.json","run","--tasks","20","--visits","30","--interval","900"]
+    command: ["python","-m","jobfinder","catalog","--db","/var/lib/jobfinder/jobfinder.sqlite3","--config","config/discovery_sources.json","run","--tasks","20","--visits","30","--interval","900"]
     volumes: ["jobfinder-data:/var/lib/jobfinder"]
     mem_limit: 512m
   dashboard:
@@ -13,7 +13,7 @@ services:
     container_name: jobfinder-dashboard
     restart: unless-stopped
     depends_on: [catalog]
-    command: ["sh","-c","python dashboard.py --db /var/lib/jobfinder/jobfinder.sqlite3 --port 18765 & exec python /opt/forward.py 18765"]
+    command: ["sh","-c","python -m jobfinder dashboard --db /var/lib/jobfinder/jobfinder.sqlite3 --port 18765 & exec python /opt/forward.py 18765"]
     volumes: ["jobfinder-data:/var/lib/jobfinder"]
     ports: ["127.0.0.1:18765:18766"]
     mem_limit: 256m
@@ -23,7 +23,7 @@ services:
     container_name: jobfinder-site
     restart: unless-stopped
     depends_on: [catalog]
-    command: ["python","publicsite.py","--db","/var/lib/jobfinder/jobfinder.sqlite3","--users-db","/var/lib/jobfinder/users.sqlite3","--host","0.0.0.0","--port","18770","--trust-proxy","--rate","120","--turnstile-file","/edge/turnstile.json"]
+    command: ["python","-m","jobfinder","site","--db","/var/lib/jobfinder/jobfinder.sqlite3","--users-db","/var/lib/jobfinder/users.sqlite3","--host","0.0.0.0","--port","18770","--trust-proxy","--rate","120","--turnstile-file","/edge/turnstile.json"]
     # /edge/turnstile.json ({"sitekey","secret"}) fica só no volume, fora do git; sem o arquivo o Turnstile fica desligado.
     volumes: ["jobfinder-data:/var/lib/jobfinder","jobfinder-edge:/edge:ro"]
     # Salvaguardas para a máquina hospedeira: teto de memória/CPU/processos, sem privilégios, disco raiz somente leitura.
@@ -42,7 +42,7 @@ services:
     container_name: jobfinder-backup
     restart: unless-stopped
     depends_on: [site]
-    command: ["python","backup.py","--src","/var/lib/jobfinder/users.sqlite3","--dest","/backups","--keep","7","--every","86400"]
+    command: ["python","-m","jobfinder","backup","--src","/var/lib/jobfinder/users.sqlite3","--dest","/backups","--keep","7","--every","86400"]
     volumes: ["jobfinder-data:/var/lib/jobfinder","C:/JobFinderBackups:/backups"]
     mem_limit: 64m
     cap_drop: ["ALL"]

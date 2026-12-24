@@ -1,17 +1,17 @@
 """Moderação de comentários (uso do operador, via docker exec; nunca exposta na web).
 
-  python moderate.py --users-db users.sqlite3 list
-  python moderate.py ... hide|show|delete <id>
-  python moderate.py ... ban|unban <e-mail>
+  python -m jobfinder moderate --users-db users.sqlite3 list
+  python -m jobfinder moderate ... hide|show|delete <id>
+  python -m jobfinder moderate ... ban|unban <e-mail>
 """
 import argparse
 import sys
 
-import accounts as acc
+from jobfinder import accounts as acc
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = argparse.ArgumentParser(prog="jobfinder moderate", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--users-db", default="users.sqlite3")
     p.add_argument("action", choices=["list", "hide", "show", "delete", "ban", "unban"])
     p.add_argument("target", nargs="?", help="id do comentário (hide/show/delete) ou e-mail (ban/unban)")

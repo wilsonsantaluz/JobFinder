@@ -9,8 +9,8 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
-import ats
-import publicsite as jfsite
+from jobfinder.ingestion import ats
+from jobfinder.web import public as jfsite
 from tests.test_ats import make_db, board, Fake, GH, gh
 
 def seed(path):

@@ -1,0 +1,146 @@
+"""Cliente HTTP seguro com rate limit por host, robots.txt e proteção SSRF."""
+import ipaddress
+import json
+import socket
+import time
+from http.client import IncompleteRead
+from urllib.error import HTTPError
+from urllib.parse import urljoin, urlsplit, urlunsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.robotparser import RobotFileParser
+
+from jobfinder.domain.text import norm
+
+# Domínios excluídos (vazio por decisão do proprietário em 2026-12-23; robots.txt e limites por host continuam valendo).
+BLOCKED = ()
+USER_AGENT = "JobFinder/0.2 (+https://jobfinder.wrluz.com; job search crawler)"
+
+
+def check_url(url):
+    parsed = urlsplit(url)
+    host = parsed.hostname or ""
+    if parsed.scheme != "https" or not host or parsed.username or parsed.password:
+        raise ValueError("URL HTTPS válida necessária")
+    if any(word in norm(host) for word in BLOCKED):
+        raise ValueError("Domínio excluído: " + host)
+    return host
+
+
+def domain_key(host):
+    host = host.lower().rstrip(".")
+    if host.startswith("www."):
+        host = host[4:]
+    return host
+
+
+def same_site(host, domain):
+    host = domain_key(host)
+    domain = domain_key(domain)
+    return host == domain or host.endswith("." + domain)
+
+
+def safe_url(url):
+    host = check_url(url)
+    parsed = urlsplit(url)
+    if parsed.port not in (None, 443) or "." not in host:
+        raise ValueError("URL não pública ou porta não autorizada")
+    if host.endswith((".local", ".internal", ".localhost", ".test")):
+        raise ValueError("Domínio local")
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        raise ValueError("Endereços IP diretos não permitidos")
+    return host
+
+
+def canonical(url):
+    host = safe_url(url)
+    p = urlsplit(url)
+    return urlunsplit(("https", host, p.path or "/", p.query, ""))
+
+
+def assert_public_dns(host):
+    addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    if not addresses or any(not ipaddress.ip_address(a[4][0]).is_global for a in addresses):
+        raise ValueError("DNS aponta para rede não pública")
+
+
+class GuardedRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        check_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+class Client:
+    max_bytes = 5_000_000
+
+    def __init__(self, interval=1.0):
+        self.opener = build_opener(GuardedRedirect())
+        self.interval = interval
+        self.last_request = {}
+        self.robots = {}
+
+    def get(self, url):
+        host = check_url(url)
+        delay = self.interval - (time.monotonic() - self.last_request.get(host, 0))
+        if delay > 0:
+            time.sleep(delay)
+        self.last_request[host] = time.monotonic()
+        req = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})
+        with self.opener.open(req, timeout=20) as response:
+            check_url(response.url)
+            try:
+                raw = response.read(self.max_bytes + 1)
+            except IncompleteRead as exc:
+                raise OSError("Resposta truncada pelo servidor") from exc
+            if len(raw) > self.max_bytes:
+                raise ValueError("Resposta excede limite de tamanho")
+            return raw.decode("utf-8", errors="replace"), response.url
+
+    def json(self, url):
+        raw, _ = self.get(url)
+        return json.loads(raw)
+
+    def page(self, url):
+        host = check_url(url)
+        if host not in self.robots:
+            parser = RobotFileParser()
+            try:
+                raw, _ = self.get("https://" + host + "/robots.txt")
+                parser.parse(raw.splitlines())
+            except HTTPError as exc:
+                if exc.code != 404:
+                    raise
+                parser.parse([])
+            self.robots[host] = parser
+        if not self.robots[host].can_fetch("JobFinder", url):
+            raise PermissionError("robots.txt não permite a coleta desta página")
+        return self.get(url)
+
+
+class DiscoveryClient(Client):
+    """No cross-domain redirect; validate DNS and rate-limit each explicit request."""
+
+    def __init__(self, interval=1.0):
+        class NoRedirect(HTTPRedirectHandler):
+            def redirect_request(self, *args, **kwargs):
+                return None
+        super().__init__(interval)
+        self.opener = build_opener(NoRedirect())
+
+    def get(self, url):
+        host = safe_url(url)
+        for _ in range(5):
+            assert_public_dns(safe_url(url))
+            try:
+                return super().get(url)
+            except HTTPError as exc:
+                if exc.code not in (301, 302, 303, 307, 308) or not exc.headers.get("Location"):
+                    raise
+                target = canonical(urljoin(url, exc.headers["Location"]))
+                if domain_key(safe_url(target)) != domain_key(host):
+                    raise ValueError("Redirecionamento externo exige revisão: " + target)
+                url = target
+        raise ValueError("Excesso de redirecionamentos")
