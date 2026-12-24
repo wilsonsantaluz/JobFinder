@@ -24,7 +24,7 @@ O catálogo é voltado a profissionais de tecnologia: desenvolvimento de softwar
 
 > **Princípio central:** a disponibilidade é uma observação da fonte, não uma promessa de contratação. Erros transitórios não devem ser interpretados como encerramento; vagas antigas deixam de aparecer na busca. Confirme sempre no canal oficial antes de se candidatar.
 
-O JobFinder é um projeto independente, em evolução, com código disponível neste repositório. A implementação privilegia simplicidade: Python 3.12, somente biblioteca padrão, SQLite, HTML/CSS renderizados no servidor, containers e automação de deploy. Não utiliza LLM para decidir se uma vaga existe ou para classificar os anúncios.
+O JobFinder é um projeto independente, em evolução, com código disponível neste repositório. A implementação privilegia simplicidade e fronteiras claras: um **core em Python 3.12 que usa só a biblioteca padrão** (coleta, banco, contas), uma **API FastAPI** fina na borda, **front-end React + MUI** e tudo empacotado em containers com deploy automático. A IA **nunca decide** se uma vaga existe ou se é de tecnologia: ela só ajuda a *encontrar links* em páginas que dependem de JavaScript, e o código verifica cada resposta (ver [Renderização noturna e IA](#renderização-noturna-e-ia)).
 
 ---
 
@@ -39,7 +39,7 @@ O JobFinder é um projeto independente, em evolução, com código disponível n
 7. [Classificação (taxonomia)](#classificação-taxonomia)
 8. [Site público e API](#site-público-e-api)
 9. [Executar localmente](#executar-localmente)
-10. [Testes](#testes)
+10. [Testes e guardrails](#testes-e-guardrails)
 11. [Produção: containers, túnel e deploy contínuo](#produção-containers-túnel-e-deploy-contínuo)
 12. [Segurança e conformidade de coleta](#segurança-e-conformidade-de-coleta)
 13. [Limitações conhecidas e roteiro](#limitações-conhecidas-e-roteiro)
@@ -50,61 +50,96 @@ O JobFinder é um projeto independente, em evolução, com código disponível n
 
 ## Arquitetura
 
-O fluxo separa a expansão do catálogo de empregadores da atualização das vagas e da consulta pública.
+O JobFinder separa três responsabilidades: **expandir o catálogo** de empregadores, **manter as vagas atualizadas** e **servir a consulta pública**. O código segue Clean Architecture em camadas, com o contrato descrito em [AGENTS.md](AGENTS.md).
+
+### Camadas e direção das dependências
+
+```mermaid
+flowchart TD
+    WEB["web/ — React 19 + TypeScript + Vite + MUI"]
+    CLI["cli — entrypoints e composição"]
+    API["api — FastAPI, Pydantic, SEO, SPA"]
+    ING["ingestion — catálogo, fila, ATS, descoberta, render, IA"]
+    ACC["accounts — contas, sessões, histórico, comentários, perfil"]
+    INFRA["infra — db, http/SSRF, rate limit, LLM, turnstile, mailer, backup"]
+    DOM["domain — models, ports, text, taxonomy, evidence, profile"]
+    WEB -->|"HTTP /api/v1"| API
+    CLI --> API & ING & ACC & INFRA & DOM
+    API --> ACC & ING & INFRA & DOM
+    ING --> INFRA & DOM
+    ACC --> INFRA & DOM
+    INFRA --> DOM
+```
+
+| Camada | Pode depender de | Regra inegociável |
+|---|---|---|
+| `domain/` | só stdlib | Sem I/O, rede ou banco: regras puras (taxonomia, texto, modelos, *ports*) |
+| `infra/` | stdlib + `domain` | SQLite, cliente HTTP com SSRF, limitador, LLM, backup |
+| `accounts/` | stdlib + `infra` + `domain` | **Único** que grava `users.sqlite3` |
+| `ingestion/` | stdlib + `infra` + `domain` | **Único** que grava `jobfinder.sqlite3` |
+| `api/` | FastAPI/Pydantic/uvicorn + as camadas acima | Nenhum SQL de escrita no banco de vagas; CSRF e `Origin` verificados |
+| `cli/` | todas (import sob demanda) | Compõe os serviços; `backup` e `catalog` não carregam FastAPI |
+
+`tools/check_guardrails.py` impõe essas fronteiras (pureza do domínio, core sem dependências externas, módulos ≤ 400 linhas, funções ≤ 80, sem `except:` nu, sem `eval`/`exec`) e roda durante o `docker build`.
+
+### Topologia de execução
 
 ```mermaid
 flowchart LR
-    subgraph sources["Fontes oficiais e diretórios"]
-        D["Diretórios de empresas"]
-        S["Sites institucionais e páginas de carreira"]
-        A["ATS: APIs e páginas públicas"]
+    subgraph sources["Fontes"]
+        D["Diretórios de associados"]
+        S["Sites e páginas de carreira"]
+        A["ATS: APIs públicas"]
+        L["LLM (DeepSeek → Groq)"]
     end
-    subgraph ingestion["Serviço de catálogo"]
-        Q["Fila persistente"]
-        DISC["Descoberta de empresas e carreiras"]
-        ATS["Adaptadores de ATS"]
-        TAX["Normalização e classificação"]
-        Q --> DISC --> ATS --> TAX
+    subgraph writers["Escritores (um por banco)"]
+        CAT["catalog — ciclos de 15 min"]
+        REN["render — Chromium, 03:00 BRT"]
+        SITE["site — FastAPI + SPA pública"]
     end
-    DB[("SQLite — catálogo de vagas")]
-    USERS[("SQLite — contas e histórico")]
-    subgraph presentation["Serviços de consulta"]
-        SITE["Site público / API / Atom"]
-        DASH["Painel de operação"]
-    end
-    D --> Q
-    S --> DISC
-    A --> ATS
-    DISC --> DB
-    TAX --> DB
-    DB -->|Somente leitura| SITE
-    DB -->|Somente leitura| DASH
-    USERS <-->|Leitura e gravação| SITE
-    SITE --> PROXY["Proxy reverso"]
-    DASH -->|Acesso restrito| PROXY
-    PROXY --> TUNNEL["Cloudflare Tunnel"]
-    TUNNEL --> WEB["Navegador"]
+    JDB[("jobfinder.sqlite3 — vagas")]
+    UDB[("users.sqlite3 — contas")]
+    DASH["dashboard — FastAPI + SPA do painel"]
+    BKP["backup — diário, 7 cópias"]
+    D --> CAT
+    S --> CAT
+    A --> CAT
+    S --> REN
+    L -.->|"plano B, verificado"| REN
+    CAT -->|"grava"| JDB
+    REN -->|"grava (pseudo-ATS rendered)"| JDB
+    JDB -->|"somente leitura"| SITE
+    JDB -->|"somente leitura"| DASH
+    SITE <-->|"leitura e escrita"| UDB
+    BKP -->|"API de backup do SQLite"| UDB
+    SITE --> CADDY["Caddy (roteia por hostname)"]
+    DASH -->|"basic auth"| CADDY
+    CADDY --> TUN["Cloudflare Tunnel"] --> BR["Navegador"]
 ```
 
-Três ideias de projeto sustentam o resto:
+Os dois escritores do banco de vagas (`catalog` e `render`) vivem na camada `ingestion/` e se coordenam pelo próprio SQLite em modo WAL; site e painel abrem o banco com `mode=ro` e `PRAGMA query_only`.
 
-1. **Empresa primeiro, vaga depois.** Primeiro se descobre quem são os empregadores (diretórios setoriais), depois onde eles publicam vagas (página de carreira → ATS), e só então se coletam as vagas pela fonte oficial.
-2. **Escrita isolada por responsabilidade.** Apenas `catalog` escreve no banco de vagas; site e painel consultam esse banco em modo somente leitura (`mode=ro` + `PRAGMA query_only`). O site pode gravar contas e histórico em um SQLite separado.
-3. **Determinismo.** Toda classificação é feita por regras e expressões regulares testadas. Não há IA decidindo se uma vaga existe, está aberta ou é de tecnologia.
+Quatro ideias de projeto sustentam o resto:
+
+1. **Empresa primeiro, vaga depois.** Primeiro se descobre quem são os empregadores (diretórios setoriais), depois onde eles publicam vagas (página de carreira → ATS) e só então se coletam as vagas pela fonte oficial.
+2. **Escrita isolada por responsabilidade.** Cada banco tem um único dono de escrita. A API pública nunca escreve no catálogo e só grava contas por meio do módulo `accounts`.
+3. **Determinismo.** Classificação por regras e expressões regulares testadas. A IA não decide existência, abertura nem área da vaga; ela só sugere *quais links* de uma página parecem ser vagas, e o código confere domínio e título.
+4. **Conservadorismo diante de falhas.** Rede, 5xx, 429 ou JSON inválido nunca encerram vagas (ver [Frescor](#frescor-das-vagas)).
 
 ---
 
 ## Tecnologias
 
-### Linguagem e persistência
+### Core, persistência e API
 
 | Tecnologia | Uso | Por quê |
 |---|---|---|
-| **Python 3.12** (imagem `python:3.12-slim`; código compatível com 3.11+) | Todo o back-end | Zero dependências: `urllib`, `http.server`, `sqlite3`, `html.parser`, `re`, `unittest` |
-| **SQLite** em modo **WAL** | Catálogo, fila, vagas, histórico | Um arquivo, transações ACID, leitura concorrente enquanto o crawler grava |
-| `http.server.ThreadingHTTPServer` | Site público e painel | Superfície mínima; sem framework para atualizar ou corrigir |
-| `html.parser.HTMLParser` | Extração de links, tabelas, JSON-LD e `__NEXT_DATA__` | Parsing tolerante sem BeautifulSoup |
+| **Python 3.12** (imagem `python:3.12-slim`; compatível com 3.11+) | Todo o back-end | O core (`domain`, `infra`, `accounts`, `ingestion`) usa só `urllib`, `sqlite3`, `html.parser`, `re`, `unittest` |
+| **SQLite** em modo **WAL** | Catálogo, fila, vagas, contas, histórico | Um arquivo por banco, transações ACID, leitura concorrente enquanto o crawler grava |
+| **FastAPI** + **Pydantic v2** + **Uvicorn** | `jobfinder/api/` (site e painel) | Contratos tipados, OpenAPI em `/docs`, validação de entrada. Dependências permitidas **só** em `api/` e `cli/` |
+| `html.parser.HTMLParser` | Links, tabelas, JSON-LD e `__NEXT_DATA__` | Parsing tolerante sem BeautifulSoup |
 | `urllib.robotparser` | Respeito ao `robots.txt` | Biblioteca padrão |
+| **httpx** (só em desenvolvimento) | `TestClient` dos testes de API | Fica fora da imagem de produção do core |
 
 ### Renderização noturna e IA
 
@@ -115,7 +150,7 @@ Três ideias de projeto sustentam o resto:
 | **LLM via API OpenAI-compatível** (DeepSeek, depois Groq) | Plano B de extração | Só devolve índices de links; o código verifica domínio e título. Orçamento diário e cache por hash |
 | Perfil mestre (`accounts/profile.py`) | Base da futura candidatura assistida | JSON validado, visível só ao dono (`/edge/owner.json`) |
 
-Comandos: `python -m jobfinder render status|run`, `python -m jobfinder llm test|usage`. O painel interno tem a aba **IA e crescimento** (`/api/v1/dashboard/ai`) com chamadas exatas de hoje contra o teto diário, restante, tokens e erros por provedor, últimos 7 dias, desempenho do job noturno e de onde vieram as vagas e boards das últimas 24h. Detalhes na [ADR-0006](docs/adr/0006-nightly-render-and-llm-extraction.md).
+Comandos: `python -m jobfinder render status|run`, `python -m jobfinder llm test|usage`. O painel interno tem a aba **IA e crescimento** (`/api/v1/dashboard/ai`) com chamadas exatas de hoje contra o teto diário, restante, tokens e erros por provedor, últimos 7 dias, desempenho do job noturno e de onde vieram as vagas e boards das últimas 24h. Detalhes na [ADR-0006](docs/adr/0006-nightly-render-and-llm-extraction.md). Fluxo da rodada: abre cada empresa pendente no Chromium → procura links de ATS conhecidos e vagas (JSON-LD, links do próprio domínio) → só se nada for achado, consulta a IA (com teto diário e cache por hash do conteúdo) → o código aceita um link apenas se for do mesmo site e o título bater com o texto do link → grava no pseudo-ATS `rendered`, que **nunca encerra vagas** por falha de renderização. As chaves ficam em `/edge/llm.json`, fora do git.
 
 ### Coleta
 
@@ -128,15 +163,22 @@ Comandos: `python -m jobfinder render status|run`, `python -m jobfinder llm test
 | **Limite por host** (1 req/s), timeout de 20 s, limite de resposta (5 MB; 25 MB para ATS) | `jobfinder/infra/http_client.py` (`Client`) |
 | **Proteção SSRF**: HTTPS obrigatório, sem IP direto, sem porta fora de 443, DNS público validado, sem redirecionamento entre domínios | `jobfinder/infra/http_client.py` (`DiscoveryClient`) |
 
-### Front-end público
+### Front-end
 
-HTML renderizado no servidor + **CSS puro** (`jobfinder/web/static/site.css`, tema claro/escuro automático via `prefers-color-scheme`). Sem JavaScript na busca; o Turnstile opcional usa JavaScript no cadastro. Sem cookies para visitantes anônimos e sem rastreadores. Cabeçalhos de segurança em toda resposta (`Content-Security-Policy: default-src 'none'`, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin`). Saída 100% escapada.
+**React 19 + TypeScript + Vite + MUI 6 + React Router 7** em `web/`, compilado para `web/dist/` e servido pela própria API (nenhum Node.js em produção; o `Dockerfile` compila em um estágio `node:22-alpine` e copia só o resultado). Há **duas SPAs** com entradas separadas:
+
+| Entrada | Rotas | Conteúdo |
+|---|---|---|
+| `web/index.html` → `src/main.tsx` | `/`, `/vaga/:id`, `/empresas`, `/sobre`, `/privacidade`, `/entrar`, `/cadastro`, `/recuperar`, `/conta`, `/conta/perfil` | Busca reativa com debounce, layout mestre-detalhe no desktop, filtros `Estado → Cidade`, histórico, comentários, perfil mestre (só dono), tema claro/escuro |
+| `web/dashboard.html` → `src/dashboard.tsx` | `/`, `/companies`, `/careers`, `/jobs`, `/boards`, `/queue` e aba **IA e crescimento** | KPIs, distribuição por estado, ciclos recentes, tabelas paginadas, uso da IA contra o teto diário |
+
+O servidor injeta `<title>`, descrição, `canonical`, OpenGraph e **JSON-LD `JobPosting`** em `/vaga/{id}` para buscadores e prévias de link. Cookies só existem para quem cria conta (`jf_session`, `HttpOnly`, `Secure`, `SameSite=Lax`). Respostas HTML levam `Content-Security-Policy` restrito (`script-src 'self'`; o domínio do Turnstile só é liberado quando ele está ligado), `X-Frame-Options: DENY`, `nosniff` e `Referrer-Policy: same-origin`; respostas JSON usam `default-src 'none'`. Texto de usuário é sempre escapado pelo React.
 
 ### Infraestrutura
 
 | Tecnologia | Papel |
 |---|---|
-| **Docker** + **Docker Compose** (perfis `tunnel` e `ci`) | Todo o sistema roda em containers; dados em volumes nomeados |
+| **Docker** + **Docker Compose** (perfis `tunnel` e `ci`) | Todo o sistema roda em containers; build multi-stage (`web-build` → `app` → `render`); dados em volumes nomeados |
 | **Caddy 2** (`caddy:2-alpine`) | Proxy reverso: roteia por hostname e aplica `basic_auth` (hash bcrypt) |
 | **Cloudflare Tunnel** (`cloudflared`) | Publica o serviço sem abrir porta no roteador; DNS gerenciado pelo Cloudflare |
 | **GitHub Actions** + **runner self-hosted em container** | Deploy automático a cada push na `main` |
@@ -144,7 +186,7 @@ HTML renderizado no servidor + **CSS puro** (`jobfinder/web/static/site.css`, te
 
 ### Qualidade
 
-`unittest` (138 testes, execução em ~10 s; a maior parte é o hash scrypt dos testes de conta), com cliente HTTP falso para simular APIs, redes lentas, 404/429/5xx, páginas vazias e HTML malicioso. Os testes rodam **durante o `docker build`**: imagem que não passa nos testes não é gerada.
+`unittest` (**138 testes**, ~9 s; boa parte é o hash scrypt dos testes de conta), com cliente HTTP falso para simular APIs, redes lentas, 404/429/5xx, páginas vazias e HTML malicioso. `tools/check_guardrails.py`, o typecheck do TypeScript e os testes rodam **durante o `docker build`**: imagem que não passa não é gerada. O CI (`ci.yml`) repete a verificação em Python 3.11 e 3.12 e compila a SPA.
 
 ---
 
@@ -152,40 +194,40 @@ HTML renderizado no servidor + **CSS puro** (`jobfinder/web/static/site.css`, te
 
 ```text
 jobfinder/
-  __init__.py / __main__.py   Versão e ponto de entrada `python -m jobfinder`
-  paths.py                    Caminhos centralizados (config, assets, static)
-  domain/                     Domínio puro: text.py, taxonomy.py, evidence.py
-  infra/                      SQLite, HTTP/SSRF, rate limit/cache, mailer, backup
-  accounts/                   Contas, sessões, CSRF, histórico e comentários (users.sqlite3)
+  __main__.py / paths.py      Ponto de entrada `python -m jobfinder` e caminhos centralizados
+  domain/                     Puro: models, ports (Protocol), text, taxonomy, evidence, profile
+  infra/                      db (SQLite), http_client (SSRF), rate_limit, llm + llm_ledger,
+                              turnstile, mailer, backup
+  accounts/                   Contas, sessões, CSRF, histórico, comentários (users.sqlite3); profile (perfil mestre)
   ingestion/                  Único gravador de jobfinder.sqlite3
-    ats/                      Adaptadores ATS e sincronização/frescor
-    directories.py            Parsers de diretórios setoriais
+    ats/                      adapters.py (ADAPTERS) e sync.py (frescor, sondagem)
+    catalog.py                Orquestra o ciclo do catálogo
     discovery.py              Descoberta company-first e JSON-LD
-    queue.py                  Fila persistente SQLite com leases
-    catalog.py                Orquestração do ciclo de catálogo
+    directories.py            Parsers de diretórios setoriais
+    queue.py                  Fila persistente com leases
+    rendering.py              Núcleo do job noturno (política SSRF do navegador, pseudo-ATS rendered)
+    ai_extract.py             Extração por IA, sempre verificada pelo código
     legacy_greenhouse.py      Coletor Greenhouse legado (v0.1)
-  web/                        Apresentação HTTP somente leitura
-    server.py                 BoundedServer e utilitários HTTP
-    static/                   site.css, dashboard.css
-    public/                   Site público, API JSON, Atom, Turnstile
-    dashboard/                Painel interno de operação
-  cli/                        Subcomandos: site, catalog, dashboard, backup, moderate, discover, legacy-scan
+  api/                        FastAPI (única camada com dependências externas, junto de cli/)
+    public/                   app, jobs, auth, account, profile, queries (site + /api/v1)
+    dashboard/                app, routes, queries, ai_queries (painel interno)
+    security.py seo.py schemas.py   CSP/CSRF/cookies, injeção de meta tags/JSON-LD/sitemap, modelos Pydantic
+  cli/                        site, catalog, dashboard, render (+ render_browser/Chromium), llm,
+                              backup, moderate, discover, legacy-scan
 
+web/                          Front-end React (index.html, dashboard.html, src/features/*, src/theme, src/api)
 config/                       discovery_sources.json, ats_seeds.json, companies.json
 assets/                       brand.svg
-docs/                         ARCHITECTURE.md, DOMAIN-MODEL.md, GUARDRAILS.md, ROADMAP.md, DESIGN-SYSTEM.md, adr/, CODEX_PROMPT.md
+docs/                         ARCHITECTURE, DOMAIN-MODEL, GUARDRAILS, ROADMAP, DESIGN-SYSTEM, adr/
 tools/                        check_guardrails.py, probe_seeds.py, visual_check.py
-tests/                        Testes unitários, integração HTTP e verificação de guardrails
+tests/                        Unitários, API (TestClient), render e guardrails
 
 AGENTS.md                     Contrato arquitetural para engenheiros e agentes de IA
-CONTRIBUTING.md               Guia de contribuição e fluxo de PRs/ADRs
-CHANGELOG.md                  Histórico estruturado de versões
-pyproject.toml                Metadados do pacote e console script `jobfinder`
-Dockerfile                    Imagem única (guardrails + testes no build)
-docker-compose.yml            catalog · dashboard · site · backup · auth(Caddy) · cloudflared · runner
-.github/workflows/ci.yml      CI em pull requests e pushes (Python 3.11 e 3.12)
-.github/workflows/deploy.yml  Deploy contínuo
-deploy/                       forward.py, templates Caddy/cloudflared, runner CI, units systemd
+CONTRIBUTING.md  CHANGELOG.md  pyproject.toml   Contribuição, versões e metadados do pacote
+Dockerfile                    Multi-stage: web-build → base → app (guardrails + testes) → render-deps/render (Chromium)
+docker-compose.yml            catalog · dashboard · site · render · backup · auth(Caddy) · cloudflared · runner
+.github/workflows/            ci.yml (PRs e pushes) e deploy.yml (push na main, runner self-hosted)
+deploy/                       forward.py, templates Caddy/cloudflared, runner de CI, units systemd
 ```
 
 Detalhes em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DOMAIN-MODEL.md](docs/DOMAIN-MODEL.md), [docs/GUARDRAILS.md](docs/GUARDRAILS.md) e [docs/ROADMAP.md](docs/ROADMAP.md).
@@ -297,21 +339,23 @@ Banco **`users.sqlite3`** (somente o container `site` grava): `users`, `sessions
 
 ## Site público e API
 
-`jobfinder/api/` (FastAPI + Pydantic v2 + Uvicorn, porta `18770`) servindo `/api/v1/*`, OpenAPI (`/docs`), alias `/api/vagas`, `robots.txt`, `sitemap.xml`, `feed.xml` e a SPA compilada em `web/dist/` (React 19 + TypeScript + Vite + MUI) com injeção server-side de meta tags OpenGraph e `JSON-LD JobPosting` em `/vaga/{id}`. O banco de vagas é somente leitura.
+`jobfinder/api/public/` (FastAPI + Pydantic v2 + Uvicorn, porta `18770`) serve a API JSON em `/api/v1/*`, a documentação OpenAPI em `/docs`, `robots.txt`, `sitemap.xml`, `feed.xml` e a SPA compilada de `web/dist/`. O banco de vagas é somente leitura.
 
 | Rota | Descrição |
 |---|---|
-| `/` | Busca: texto livre (sem acento, todos os termos), área, nível, modalidade, local (Brasil / Exterior / Brasil + remoto global / remoto global), período, ordem |
-| `/vaga/<id>` | Detalhe, resumo do anúncio, datas, última verificação e botão para a página oficial (`rel="nofollow noopener noreferrer"`) |
-| `/empresas` | Empresas com vagas abertas |
-| `/sobre` | Como funciona e limites |
-| `/api/vagas` | JSON paginado com os mesmos filtros (`q, familia, nivel, modo, pais, empresa, periodo, ordem, page`) |
-| `/feed.xml` | Atom das vagas mais recentes (aceita os mesmos filtros) |
+| `/` | Busca: texto livre (sem acento, todos os termos), área, nível, modalidade, local (Brasil / Exterior / Brasil + remoto sem país / remoto sem país), estado, cidade, período e ordem |
+| `/vaga/<id>` | Detalhe com resumo do anúncio, datas, última verificação e botão para a página oficial (`rel="nofollow noopener noreferrer"`); meta tags e JSON-LD injetados no servidor |
+| `/empresas`, `/sobre`, `/privacidade` | Empresas com vagas abertas; como funciona e limites; política de privacidade e termos (LGPD) |
+| `/api/v1/jobs`, `/api/v1/jobs/{id}` | Lista paginada e detalhe (`q, familia, nivel, modo, pais, uf, cidade, empresa, periodo, ordem, page, page_size`); `/api/vagas` é um alias legado |
+| `/api/v1/facets`, `/api/v1/companies` | Contagens para os filtros; empresas com vagas abertas |
+| `/feed.xml`, `/sitemap.xml`, `/robots.txt` | Atom das vagas mais recentes (aceita os mesmos filtros), sitemap e robots (bloqueiam `/ir/`, `/api/` e páginas de conta) |
 | `/health` | Saúde (consulta o banco) |
-| `/cadastro` `/entrar` `/recuperar` `/sair` | Contas (opcional; ligadas com `--users-db`) |
-| `/conta` | Histórico de vagas, aba "Candidaturas marcadas", exportar (`/conta/exportar`) e excluir conta |
+| `/api/v1/auth/*` | `me`, `register`, `login`, `recover`, `logout` (contas opcionais; ligadas com `--users-db`) |
+| `/api/v1/account/*` | Histórico, exportar (JSON), apelido, excluir conta |
+| `/api/v1/jobs/{id}/applied`, `/comments`, `/api/v1/comments/{id}` | Marcar candidatura, comentar, apagar e denunciar comentário |
+| `/api/v1/me/profile` | Perfil mestre (somente contas listadas em `--owner-file`; as demais recebem 404) |
 | `/ir/<id>` | Redireciona para a vaga oficial e, se logado, registra "abriu no site da empresa" |
-| `/privacidade` | Política de privacidade e termos (LGPD) |
+| `/sobre-mim` | Redireciona (301) para o repositório; a página pessoal e a foto foram removidas |
 
 ### Filtros por estado e cidade
 
@@ -350,9 +394,9 @@ docker exec jobfinder-site python -m jobfinder moderate --users-db /var/lib/jobf
 
 ### Projeto e salvaguardas de carga
 
-O cabeçalho e o rodapé apontam apenas para o [repositório do JobFinder](https://github.com/wilsonsantaluz/JobFinder), sem página ou foto pessoal do autor. A URL antiga `/sobre-mim` redireciona para o repositório; o formulário público de contato e a rota de imagem foram desativados. Configurações SMTP antigas no volume não são mais utilizadas pelo site.
+O cabeçalho e o rodapé apontam apenas para o [repositório do JobFinder](https://github.com/wilsonsantaluz/JobFinder), sem página ou foto pessoal do autor. O formulário público de contato foi desativado e configurações SMTP antigas no volume não são mais usadas pelo site.
 
-Para proteger a máquina hospedeira com o site público: limite de 120 requisições por minuto por IP; no máximo 48 conexões simultâneas (excedente recebe 503 imediato) e 15 s de timeout por socket; corpo de requisição limitado (8 KB no app, 16 KB no Caddy); páginas anônimas em cache de 30 s; container com 256 MB, 1 CPU, 256 processos, disco raiz somente leitura, sem capabilities e logs rotacionados (3 × 10 MB). `robots.txt` e `sitemap.xml` orientam buscadores e bloqueiam `/ir/`, `/api/` e as páginas de conta.
+Para proteger a máquina hospedeira com o site público: limite de 120 requisições por minuto por IP (resposta `429` com `Retry-After`); no máximo 48 conexões simultâneas no Uvicorn (`limit_concurrency`; o excedente recebe 503) e `keep-alive` de 15 s; corpo de requisição limitado a 16 KB no Caddy; respostas públicas com `Cache-Control: public, max-age=60` e tudo que é de usuário com `no-store`; container com 384 MB, 1 CPU, 256 processos, disco raiz somente leitura, sem capabilities e logs rotacionados (3 × 10 MB).
 
 ### Cloudflare Turnstile (anti-robô no cadastro)
 
@@ -360,20 +404,20 @@ O widget aparece apenas em `/cadastro`, com uma exceção de CSP restrita a essa
 
 Limitações assumidas: **o e-mail da conta não é verificado** e não há recuperação por e-mail. Quem perder o código de recuperação perde a conta. Dados em `users.sqlite3`, **separado** do banco de vagas, gravado apenas pelo container `site`.
 
-Proteções gerais: limite de **120 req/min por IP** (usa `CF-Connecting-IP` com `--trust-proxy`), resposta `429` com `Retry-After`, cache em memória de 30 s, consultas parametrizadas (nenhuma entrada vira SQL), `LIKE` com escape de `%` e `_`.
+Proteções gerais: o IP vem de `CF-Connecting-IP` quando `--trust-proxy` está ligado (e nunca de `X-Forwarded-Host`), consultas parametrizadas (nenhuma entrada vira SQL) e `LIKE` com escape de `%` e `_`.
 
-O **painel interno** (`jobfinder/web/dashboard/`, porta `18765`) mostra operação: empresas, carreiras, vagas, boards de ATS, fila e ciclos. Ele **nunca** deve ser exposto sem autenticação.
+O **painel interno** (`jobfinder/api/dashboard/` + `web/dashboard.html`, porta `18765`) mostra operação: empresas, carreiras, vagas, boards de ATS, fila, ciclos e a aba **IA e crescimento**. É somente leitura e **nunca** deve ser exposto sem autenticação: em produção só o Caddy o publica, com senha.
 
 ---
 
 ## Executar localmente
 
-### Opção 1 — Python (sem dependências externas)
+### Opção 1 — Python + Node
 
-Requisito: Python 3.11+ e Git. Não é necessário instalar pacotes com `pip`.
+Requisitos: Python 3.11+, Node 22 e Git. O **core** não precisa de pacotes (só `catalog` e `backup` rodam sem `pip`); a API e os testes de API usam `fastapi`, `uvicorn` e `httpx`.
 
 ```bash
-# 1. Instalar dependências Python (API/testes)
+# 1. Instalar dependências Python (API e testes)
 python -m venv .venv
 .venv\Scripts\activate  # Linux/macOS: source .venv/bin/activate
 pip install -e ".[dev]"
@@ -405,7 +449,7 @@ python -m jobfinder dashboard --db jobfinder.sqlite3
 python tools/probe_seeds.py slugs.txt config/ats_seeds.json
 ```
 
-O painel de desenvolvimento fica em [http://127.0.0.1:18765](http://127.0.0.1:18765) e não deve ser exposto publicamente. Para experimentar contas em HTTP local, use `python -m jobfinder site --users-db users.sqlite3 --insecure-cookies` (somente desenvolvimento).
+O painel de desenvolvimento (`python -m jobfinder dashboard`) fica em [http://127.0.0.1:18765](http://127.0.0.1:18765) e não deve ser exposto publicamente. Para trabalhar no front-end com recarga automática, rode `npm run dev` em `web/`. Para testar o job noturno localmente, instale o extra `pip install -e ".[render]"` e `playwright install chromium`, depois `python -m jobfinder render --db jobfinder.sqlite3 run --limit 5`. Para experimentar contas em HTTP local, use `python -m jobfinder site --users-db users.sqlite3 --insecure-cookies` (somente desenvolvimento).
 
 ### Opção 2 — Docker Compose
 
@@ -437,6 +481,7 @@ Abra [http://127.0.0.1:18770](http://127.0.0.1:18770). Não use essa configuraç
 ```bash
 python tools/check_guardrails.py
 python -m unittest discover -s tests -v
+cd web && npm run typecheck && npm run build
 ```
 
 | Arquivo | Cobre |
@@ -444,9 +489,12 @@ python -m unittest discover -s tests -v
 | `test_architecture.py` | Execução de todos os guardrails (`tools/check_guardrails.py`), imutabilidade dos modelos, ports `Protocol`, caminhos e CLI unificada |
 | `test_ats.py` | Adaptadores, abertura/encerramento/reabertura, falhas que não encerram, listagem vazia, 404, sondagem com verificação de identidade, ciclo integrado |
 | `test_taxonomy.py` | Detecção de tecnologia, exclusões, área, nível, modalidade, país, tags |
-| `test_site.py` | Servidor HTTP real: filtros, busca sem acento, XSS escapado, tentativas de SQL injection, 404/405/429, selo "Nova", vagas velhas ocultas |
+| `test_site.py` | API real (`TestClient`): filtros, busca sem acento, filtro Exterior, XSS escapado, tentativas de SQL injection, 404/405/429, selo "Nova", vagas velhas ocultas |
 | `test_catalog_service.py` | Fila, leases, adaptadores de diretório, retry/backoff |
-| `test_discovery.py`, `test_jobfinder.py`, `test_dashboard.py` | Descoberta, SSRF, validação conservadora de página, painel |
+| `test_discovery.py`, `test_jobfinder.py`, `test_dashboard.py` | Descoberta, SSRF, validação conservadora de página, painel e aba de IA |
+| `test_accounts.py`, `test_public_extras.py`, `test_public_ui.py` | Contas, sessões, CSRF, comentários e denúncias, SEO, sitemap, headers |
+| `test_rendering.py`, `test_render_cli.py`, `test_ai_extract.py`, `test_llm.py` | Política SSRF do navegador, job noturno, extração por IA verificada, orçamento e cache do LLM |
+| `test_profile.py`, `test_backup.py` | Perfil mestre (só dono) e backup do banco de contas |
 
 ---
 
@@ -456,15 +504,16 @@ python -m unittest discover -s tests -v
 
 | Serviço | Função | Exposição |
 |---|---|---|
-| `catalog` | Único gravador: descoberta, ATS, sondagem (`mem_limit 512m`) | nenhuma |
-| `site` | Site público e contas (`mem_limit 256m`; escreve `users.sqlite3`) | rede interna do compose |
+| `catalog` | Descoberta, ATS e sondagem em ciclos de 15 min (`mem_limit 512m`) | nenhuma |
+| `render` | Job noturno: Chromium + IA como plano B, 03:00 de Brasília, até 150 empresas/120 min (`1,5 GB`, 2 CPUs; imagem `jobfinder-render`) | nenhuma |
+| `site` | Site público, API e contas (`mem_limit 384m`; escreve `users.sqlite3`) | rede interna do compose |
 | `backup` | Backup diário do `users.sqlite3`, retenção de 7 cópias | — |
 | `dashboard` | Painel interno + encaminhador TCP | `127.0.0.1:18765` do host |
 | `auth` (perfil `tunnel`) | Caddy: roteia por hostname e exige senha | rede interna |
 | `cloudflared` (perfil `tunnel`) | Cloudflare Tunnel até o Caddy | saída para a Cloudflare |
 | `runner` (perfil `ci`) | Runner self-hosted do GitHub Actions | usa o Docker do host |
 
-Volumes: `jobfinder-data` (SQLite), `jobfinder-edge` (Caddyfile, config e credencial do túnel; **fora do git**), `jobfinder-runner` (credencial do runner).
+Volumes: `jobfinder-data` (SQLite), `jobfinder-edge` (Caddyfile, credencial do túnel, `turnstile.json`, `owner.json` e `llm.json`; **fora do git**), `jobfinder-runner` (credencial do runner).
 
 ### Roteamento (Cloudflare Tunnel + Caddy)
 
@@ -479,9 +528,9 @@ Modelos sem segredos em `deploy/edge/`. O túnel é criado com `cloudflared tunn
 
 `.github/workflows/deploy.yml` roda **somente em push na `main`** (nunca em pull request), no runner `[self-hosted, jobfinder]`:
 
-1. `docker compose build` — executa os 103 testes dentro do build;
-2. `docker compose up -d catalog dashboard site` — recria só o que mudou, **preservando o volume do SQLite**;
-3. Health check de painel e site; falha com logs se não responderem.
+1. `docker compose build` — compila a SPA, roda `check_guardrails`, o typecheck e os testes dentro do build;
+2. `docker compose up -d catalog dashboard site backup render` — recria só o que mudou, **preservando o volume do SQLite**;
+3. Health check de painel e site (até 90 s); falha com logs se não responderem.
 
 Os serviços de borda (`auth`, `cloudflared`) e o próprio runner não são recriados pelo deploy.
 
@@ -507,8 +556,9 @@ docker compose exec catalog python -c "import sqlite3;s=sqlite3.connect('/var/li
 ## Segurança e conformidade de coleta
 
 - **robots.txt** respeitado em páginas HTML; APIs públicas documentadas são consultadas sem contornar nenhum controle. Nenhum CAPTCHA, login ou bloqueio é contornado.
-- **Rate limit por host** (1 req/s) e backoff em 429/503. User-Agent identificado (`JobFinder/0.2 (+https://jobfinder.wrluz.com …)`).
+- **Rate limit por host** (1 req/s) e backoff em 429/503. User-Agent identificado (`JobFinder/0.2 (+https://jobfinder.wrluz.com; job search crawler)`).
 - **SSRF**: só HTTPS na porta 443, sem IP literal, sem domínios locais, DNS validado como público a cada requisição, redirecionamento apenas dentro do mesmo domínio.
+- **IA e privacidade:** só texto público de páginas de carreira é enviado ao provedor de IA; dados de usuários e o perfil mestre nunca são. O código descarta qualquer link sugerido que não seja do mesmo site da empresa.
 - **Nenhuma candidatura é enviada**; consultar vagas não exige dados pessoais. A conta opcional possui banco próprio e controles específicos de privacidade.
 - Painel e site consultam o catálogo em modo somente leitura; o painel exige autenticação via proxy. Segredos de implantação ficam fora do repositório.
 - Domínios antes bloqueados (Gupy, Solides, BairesDev, Jobol) foram liberados por decisão do proprietário (2026-12-23); as mesmas regras de `robots.txt` e limite de acesso valem para todos.
@@ -528,7 +578,8 @@ docker compose exec catalog python -c "import sqlite3;s=sqlite3.connect('/var/li
 | Sondagem de boards por nome de empresa | Lenta e conservadora; hoje a cobertura vem sobretudo das sementes e dos links de carreira |
 | Descrição completa da vaga | Guarda só um resumo (até 3.000 caracteres) quando a fonte entrega |
 | Verificação de e-mail e recuperação por e-mail | Não implementadas; a recuperação usa código |
-| Alertas por e-mail, favoritos, perfil profissional | Próxima etapa planejada |
+| Alertas por e-mail e favoritos | Planejados |
+| Perfil mestre, currículo sob medida e candidatura assistida | O perfil mestre existe (somente dono); currículo e candidatura assistida (que para antes de enviar) ainda não foram implementados |
 | Cobertura de empresas e fontes | Em expansão; não representa a totalidade das vagas do mercado |
 
 ---
@@ -542,7 +593,7 @@ Você não precisa conhecer toda a arquitetura para colaborar. Há tarefas de da
 | Sugerir uma empresa ou diretório | [Abra uma issue](https://github.com/wilsonsantaluz/JobFinder/issues) com nome, site institucional e URL da página de carreiras, quando conhecida. |
 | Adicionar uma fonte de vagas | Consulte `config/discovery_sources.json`, `config/ats_seeds.json`, `jobfinder/ingestion/discovery.py` e `jobfinder/ingestion/ats/`. |
 | Melhorar a classificação | Atualize `jobfinder/domain/taxonomy.py` com exemplos reais e casos positivos e negativos em `tests/test_taxonomy.py`. |
-| Melhorar a busca e a interface | Consulte `jobfinder/web/public/`, `jobfinder/web/static/site.css` e os testes HTTP. |
+| Melhorar a busca e a interface | Consulte `jobfinder/api/public/`, `web/src/features/` e os testes de API. |
 | Relatar dados incorretos | Inclua a URL original e o comportamento observado; não compartilhe dados pessoais. |
 
 Fluxo sugerido:
@@ -568,5 +619,7 @@ Evite adicionar dependências sem discutir a necessidade. Não envie credenciais
 | v0.5 | Busca pública de vagas de tecnologia: 7 ATS, taxonomia, frescor, site e API, containers, túnel Cloudflare e deploy contínuo |
 | v0.6 | Contas gratuitas e histórico de vagas, filtros por estado e cidade, páginas de privacidade, exportação e exclusão de dados |
 | v0.7 | Comentários por vaga, moderação por CLI e Cloudflare Turnstile no cadastro |
+| v1.0 | Refatoração: API FastAPI (`/api/v1`) e front-end React + MUI (portal e painel), build multi-stage, guardrails reforçados |
+| v1.1 | Job noturno com Chromium e IA como plano B, aba **IA e crescimento**, adaptadores InHire e Sólides, filtro Exterior, perfil mestre do dono |
 
 Documentos de apoio: [AGENTS.md](AGENTS.md) (contrato arquitetural), [CONTRIBUTING.md](CONTRIBUTING.md) (como contribuir), [CHANGELOG.md](CHANGELOG.md) (versões), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DOMAIN-MODEL.md](docs/DOMAIN-MODEL.md), [docs/GUARDRAILS.md](docs/GUARDRAILS.md), [docs/ROADMAP.md](docs/ROADMAP.md), [docs/adr/](docs/adr/README.md), [docs/DESIGN-SYSTEM.md](docs/DESIGN-SYSTEM.md), [deploy/README.md](deploy/README.md) e [docs/CODEX_PROMPT.md](docs/CODEX_PROMPT.md).
