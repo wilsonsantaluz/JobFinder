@@ -17,6 +17,7 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
+import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import BusinessIcon from "@mui/icons-material/Business";
 import DarkModeOutlinedIcon from "@mui/icons-material/DarkModeOutlined";
 import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
@@ -31,15 +32,17 @@ import { apiRequest } from "../../api/client";
 import type { DashboardOverviewResponse } from "../../api/types";
 import { BrandLogo } from "../../components/BrandLogo";
 import { useThemeMode } from "../../theme/ThemeModeContext";
+import { AiSection } from "./AiSection";
 import { OverviewSection } from "./OverviewSection";
 import { ResourceTable, type ResourceKey } from "./ResourceTable";
 
-type ViewKey = "overview" | ResourceKey;
+type ViewKey = "overview" | "ai" | ResourceKey;
 
 const DRAWER_WIDTH = 248;
 
 const NAV_ITEMS: { key: ViewKey; label: string; icon: typeof DashboardOutlinedIcon }[] = [
   { key: "overview", label: "Visão geral", icon: DashboardOutlinedIcon },
+  { key: "ai", label: "IA e crescimento", icon: AutoAwesomeIcon },
   { key: "companies", label: "Empresas", icon: BusinessIcon },
   { key: "careers", label: "Carreiras", icon: LinkIcon },
   { key: "jobs", label: "Vagas observadas", icon: WorkOutlineIcon },
@@ -159,6 +162,8 @@ export function DashboardApp() {
             {error && <Alert severity="error">{error}</Alert>}
             {view === "overview" ? (
               overview ? <OverviewSection data={overview} /> : <Skeleton variant="rounded" height={320} />
+            ) : view === "ai" ? (
+              <AiSection refreshTick={refreshTick} />
             ) : (
               <ResourceTable resource={view} labels={overview?.labels || {}} refreshTick={refreshTick} />
             )}

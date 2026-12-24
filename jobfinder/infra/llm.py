@@ -62,6 +62,8 @@ class LlmClient:
         self.providers, self.daily_calls, self.timeout = config["providers"], config["daily_calls"], config["timeout"]
         self.ledger, self.urlopen, self.sleep = ledger, urlopen, sleep
         self.dead = set()                # provedores com credencial recusada nesta execução
+        if ledger:
+            ledger.set_budget(self.daily_calls)
 
     def chat_json(self, system, user, *, max_tokens=1200, cache_key=None):
         if self.ledger and cache_key:

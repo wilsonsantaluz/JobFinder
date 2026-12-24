@@ -174,3 +174,45 @@ export interface DashboardPageResponse {
   page_size: number;
   items: Record<string, unknown>[];
 }
+
+export interface AiUsageRow {
+  calls: number;
+  errors: number;
+  tokens_in: number;
+  tokens_out: number;
+}
+
+export interface DashboardAiResponse {
+  ai: AiUsageRow & {
+    day: string;
+    budget: number | null;
+    remaining: number | null;
+    percent: number | null;
+    cache_entries: number;
+    by_provider: (AiUsageRow & { provider: string })[];
+    days: (AiUsageRow & { day: string })[];
+  };
+  render: {
+    rendered: number;
+    with_jobs: number;
+    with_new_ats: number;
+    errors: number;
+    companies: number;
+    open_rendered: number;
+    last_rendered_at: number | null;
+    by_via: { via: string; n: number }[];
+  };
+  growth: {
+    open_by_ats: { ats: string; total: number; br: number | null }[];
+    new_postings_24h: { ats: string; total: number; br: number | null }[];
+    new_boards_24h: { ats: string; source: string; n: number }[];
+    top_new_boards_24h: {
+      ats: string;
+      board: string;
+      company: string;
+      source: string;
+      open_total: number | null;
+      open_br: number;
+    }[];
+  };
+}

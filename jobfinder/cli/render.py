@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 from jobfinder.infra.http_client import DiscoveryClient
 from jobfinder.infra.llm import LlmClient, LlmError, load_llm_config
-from jobfinder.infra.llm_ledger import LlmLedger
+from jobfinder.infra.llm_ledger import LlmLedger, usage_report
 from jobfinder.ingestion.catalog import connect
 from jobfinder.ingestion.discovery import positive
 from jobfinder.ingestion.rendering import render_status, run_render
@@ -66,6 +66,9 @@ def run_night(db, a):
         report = run_render(db, DiscoveryClient(), renderer, llm, a.limit, deadline, pace=HostPacer())
     finally:
         renderer.close()
+    if llm:
+        use = usage_report(db, llm.daily_calls)
+        report["ai"] = {"calls_today": use["calls"], "budget": use["budget"], "remaining": use["remaining"], "errors_today": use["errors"]}
     LOGGER.info("%s", json.dumps(report, ensure_ascii=False))
     return report
 
@@ -112,7 +115,8 @@ def llm_main(argv=None):
     db = connect(a.db)
     try:
         if a.command == "usage":
-            print(json.dumps(LlmLedger(db).summary(), ensure_ascii=False, indent=2))
+            config = load_llm_config(a.llm_file) if Path(a.llm_file).exists() else None
+            print(json.dumps(usage_report(db, config["daily_calls"] if config else None), ensure_ascii=False, indent=2))
             return 0
         config = load_llm_config(a.llm_file)
         if not config:

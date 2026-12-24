@@ -115,7 +115,7 @@ Três ideias de projeto sustentam o resto:
 | **LLM via API OpenAI-compatível** (DeepSeek, depois Groq) | Plano B de extração | Só devolve índices de links; o código verifica domínio e título. Orçamento diário e cache por hash |
 | Perfil mestre (`accounts/profile.py`) | Base da futura candidatura assistida | JSON validado, visível só ao dono (`/edge/owner.json`) |
 
-Comandos: `python -m jobfinder render status|run`, `python -m jobfinder llm test|usage`. Detalhes na [ADR-0006](docs/adr/0006-nightly-render-and-llm-extraction.md).
+Comandos: `python -m jobfinder render status|run`, `python -m jobfinder llm test|usage`. O painel interno tem a aba **IA e crescimento** (`/api/v1/dashboard/ai`) com chamadas exatas de hoje contra o teto diário, restante, tokens e erros por provedor, últimos 7 dias, desempenho do job noturno e de onde vieram as vagas e boards das últimas 24h. Detalhes na [ADR-0006](docs/adr/0006-nightly-render-and-llm-extraction.md).
 
 ### Coleta
 

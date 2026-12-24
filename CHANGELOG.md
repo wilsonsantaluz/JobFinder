@@ -5,6 +5,7 @@ Todas as mudanças relevantes do JobFinder são documentadas neste arquivo, segu
 ## [1.1.0] — 2026-12-24
 
 ### Added
+- Aba **IA e crescimento** no painel e `llm usage` com números exatos (uso x teto diário); relatório de onde vieram vagas e boards das últimas 24h.
 - Adaptadores **InHire** e **Sólides** (APIs públicas). O `Client` HTTP aceita cabeçalhos extras opcionais.
 - Job noturno `jobfinder render` (container `render`, 03:00 de Brasília) que renderiza páginas de carreira com Chromium/Playwright, aplica SSRF a cada requisição do navegador e grava vagas no pseudo-ATS `rendered`.
 - Interface de LLM (`jobfinder/infra/llm.py`) com cadeia DeepSeek → Groq, orçamento diário, cache e registro de uso; comando `jobfinder llm test|usage`.

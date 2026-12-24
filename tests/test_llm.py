@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from jobfinder.infra.llm import BudgetExceeded, LlmClient, LlmError, load_llm_config, parse_json_object
-from jobfinder.infra.llm_ledger import LlmLedger
+from jobfinder.infra.llm_ledger import LlmLedger, usage_report
 
 PROVIDERS = [{"name": "a", "base_url": "https://a.example/v1", "api_key": "KEY-A", "model": "m-a", "extra": {}},
              {"name": "b", "base_url": "https://b.example/v1", "api_key": "KEY-B", "model": "m-b", "extra": {}}]
@@ -119,6 +119,42 @@ class ClientTests(unittest.TestCase):
         with self.assertRaises(BudgetExceeded):
             c.chat_json("s", "u", cache_key="estourou")
         self.assertEqual(self.ledger.calls_today(), 5)
+
+
+class UsageReportTests(unittest.TestCase):
+    NOW = 1_798_000_000.0                                   # 2026-12-23 ~ 02:26 UTC
+    DAY = 86400
+
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+
+    def tearDown(self):
+        self.db.close()
+
+    def test_report_without_any_usage_is_empty_but_valid(self):
+        report = usage_report(self.db, now=self.NOW)
+        self.assertEqual((report["calls"], report["budget"], report["remaining"], report["days"]), (0, None, None, []))
+
+    def test_exact_counts_remaining_budget_and_per_day_totals(self):
+        clock = [self.NOW - self.DAY]
+        ledger = LlmLedger(self.db, clock=lambda: clock[0])
+        ledger.record("a", 100, 10)                            # ontem
+        clock[0] = self.NOW
+        ledger.set_budget(5)
+        for tokens in (10, 20):
+            ledger.record("a", tokens, 1)
+        ledger.record("b", 7, 2)
+        ledger.record("b", error=True)
+        report = usage_report(self.db, now=self.NOW)
+        self.assertEqual((report["calls"], report["errors"], report["budget"], report["remaining"], report["percent"]), (3, 1, 5, 2, 60.0))
+        self.assertEqual((report["tokens_in"], report["tokens_out"]), (37, 4))
+        self.assertEqual({p["provider"]: p["calls"] for p in report["by_provider"]}, {"a": 2, "b": 1})
+        self.assertEqual([d["calls"] for d in report["days"]], [3, 1])
+        self.assertEqual(usage_report(self.db, budget=2, now=self.NOW)["remaining"], 0)       # nunca negativo
+
+    def test_client_publishes_its_budget_to_the_ledger(self):
+        LlmClient(CONFIG, LlmLedger(self.db))
+        self.assertEqual(usage_report(self.db)["budget"], CONFIG["daily_calls"])
 
 
 if __name__ == "__main__":

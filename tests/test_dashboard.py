@@ -39,6 +39,22 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("cycles", ov.json())
         self.assertIn("labels", ov.json())
 
+    def test_ai_overview_endpoint_works_before_and_after_the_nightly_job_runs(self):
+        body = self.client.get("/api/v1/dashboard/ai").json()
+        self.assertEqual((body["ai"]["calls"], body["ai"]["budget"], body["render"]["rendered"]), (0, None, 0))
+        self.assertEqual(body["growth"]["new_boards_24h"], [])
+        from jobfinder.infra.llm_ledger import LlmLedger
+        from jobfinder.ingestion.rendering import ensure_schema_render
+        ensure_schema_render(self.db)
+        ledger = LlmLedger(self.db)
+        ledger.set_budget(400)
+        ledger.record("deepseek", 1000, 50)
+        self.db.execute("INSERT INTO render_state(domain,last_rendered,status,jobs,boards,via) VALUES('a.com',1,'ok',2,0,'llm')")
+        self.db.commit()
+        body = self.client.get("/api/v1/dashboard/ai").json()
+        self.assertEqual((body["ai"]["calls"], body["ai"]["remaining"], body["ai"]["tokens_in"]), (1, 399, 1000))
+        self.assertEqual((body["render"]["rendered"], body["render"]["with_jobs"], body["render"]["by_via"][0]["via"]), (1, 1, "llm"))
+
     def test_resource_endpoints_and_sqli_safety(self):
         for route in ("companies", "careers", "jobs", "boards", "queue"):
             res = self.client.get(f"/api/v1/dashboard/{route}")

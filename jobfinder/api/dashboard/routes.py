@@ -5,7 +5,7 @@ from contextlib import closing
 from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse
 
-from jobfinder.api.dashboard import queries
+from jobfinder.api.dashboard import ai_queries, queries
 from jobfinder.api.schemas import DashboardPageResponse
 from jobfinder.infra.db import readonly
 
@@ -35,6 +35,11 @@ def build_dashboard_router(db_path: str) -> APIRouter:
                 "cycles": queries.recent_cycles(db),
                 "labels": queries.LABELS,
             }
+
+    @router.get("/api/v1/dashboard/ai")
+    def ai():
+        with closing(readonly(db_path)) as db:
+            return ai_queries.ai_overview(db)
 
     @router.get("/api/v1/dashboard/companies", response_model=DashboardPageResponse)
     def companies(q: str = "", state: str = "", page: int = Query(1, ge=1, le=100000)):
