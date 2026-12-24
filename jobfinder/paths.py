@@ -6,10 +6,9 @@ REPO_ROOT = PACKAGE_DIR.parent
 
 CONFIG_DIR = REPO_ROOT / "config"
 ASSETS_DIR = REPO_ROOT / "assets"
-STATIC_DIR = PACKAGE_DIR / "web" / "static"
+WEB_DIR = REPO_ROOT / "web"
+WEB_DIST_DIR = WEB_DIR / "dist"
 
-SITE_CSS = STATIC_DIR / "site.css"
-DASHBOARD_CSS = STATIC_DIR / "dashboard.css"
 BRAND_SVG = ASSETS_DIR / "brand.svg"
 
 DEFAULT_DB = REPO_ROOT / "jobfinder.sqlite3"

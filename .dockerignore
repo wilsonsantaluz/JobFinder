@@ -1,3 +1,7 @@
 .git
+.venv
 *.sqlite3*
 __pycache__
+web/node_modules
+web/dist
+visual-check

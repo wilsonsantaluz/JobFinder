@@ -3,8 +3,9 @@ import io
 import tempfile
 import unittest
 from contextlib import redirect_stdout
-from dataclasses import FrozenInstanceError
 from pathlib import Path
+
+from dataclasses import FrozenInstanceError
 
 from jobfinder import paths
 from jobfinder.accounts import Accounts
@@ -20,7 +21,6 @@ from jobfinder.domain import (
     SearchFilters,
     TurnstileVerifierPort,
 )
-from jobfinder.web import public as public_web
 from tools import check_guardrails
 
 
@@ -43,20 +43,16 @@ class ArchitectureTests(unittest.TestCase):
         for port in (ClockPort, HttpClientPort, AtsAdapter, RateLimiterPort, TurnstileVerifierPort, MailerPort):
             self.assertTrue(getattr(port, "_is_protocol", False), f"{port} deveria ser um typing.Protocol")
 
-    def test_paths_and_css_version(self):
+    def test_paths_exist(self):
         for target in (
             paths.CONFIG_DIR,
             paths.ASSETS_DIR,
-            paths.STATIC_DIR,
-            paths.SITE_CSS,
-            paths.DASHBOARD_CSS,
             paths.BRAND_SVG,
             paths.DEFAULT_DISCOVERY_CONFIG,
             paths.DEFAULT_ATS_SEEDS,
             paths.DEFAULT_COMPANIES_CONFIG,
         ):
             self.assertTrue(target.exists(), f"Caminho ausente: {target}")
-        self.assertNotEqual(public_web.CSS_VERSION, "0")
 
     def test_unified_cli_help_and_moderate_smoke(self):
         buf = io.StringIO()

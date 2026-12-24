@@ -284,7 +284,7 @@ Banco **`users.sqlite3`** (somente o container `site` grava): `users`, `sessions
 
 ## Site público e API
 
-`jobfinder/web/public/` (porta `18770`). O banco de vagas é somente leitura; rotas de conta e comentários aceitam POST conforme a configuração.
+`jobfinder/api/` (FastAPI + Pydantic v2 + Uvicorn, porta `18770`) servindo `/api/v1/*`, OpenAPI (`/docs`), alias `/api/vagas`, `robots.txt`, `sitemap.xml`, `feed.xml` e a SPA compilada em `web/dist/` (React 19 + TypeScript + Vite + MUI) com injeção server-side de meta tags OpenGraph e `JSON-LD JobPosting` em `/vaga/{id}`. O banco de vagas é somente leitura.
 
 | Rota | Descrição |
 |---|---|
@@ -360,14 +360,19 @@ O **painel interno** (`jobfinder/web/dashboard/`, porta `18765`) mostra operaç�
 Requisito: Python 3.11+ e Git. Não é necessário instalar pacotes com `pip`.
 
 ```bash
-git clone https://github.com/wilsonsantaluz/JobFinder.git
-cd JobFinder
+# 1. Instalar dependências Python (API/testes)
+python -m venv .venv
+.venv\Scripts\activate  # Linux/macOS: source .venv/bin/activate
+pip install -e ".[dev]"
 
-# Inicializar o catálogo e executar uma rodada de coleta
+# 2. Compilar o front-end (portal público + painel interno)
+cd web && npm ci && npm run build && cd ..
+
+# 3. Inicializar o catálogo e executar uma rodada de coleta
 python -m jobfinder catalog init
 python -m jobfinder catalog run --once --visits 0 --probes 0
 
-# Em outro terminal, iniciar a busca
+# 4. Iniciar a API + SPA pública (http://127.0.0.1:18770 e /docs)
 python -m jobfinder site --db jobfinder.sqlite3 --port 18770
 ```
 

@@ -7,7 +7,10 @@ report.json
 private/
 discovery_report.json
 companies_export.csv
-.env
+
+# Front-end build & dependencies
+web/node_modules/
+web/dist/
 
 # Optional visual smoke-test screenshots
 /visual-check/

@@ -1,8 +1,9 @@
-"""CLI do painel interno somente leitura."""
+"""CLI do painel interno somente leitura (FastAPI + Uvicorn + React/MUI)."""
 import argparse
-from http.server import ThreadingHTTPServer
 
-from jobfinder.web.dashboard import handler
+import uvicorn
+
+from jobfinder.api.dashboard import create_dashboard_app
 
 
 def main(argv=None):
@@ -11,17 +12,12 @@ def main(argv=None):
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=18765)
     a = p.parse_args(argv)
-    # Deliberately refuse a public binding without an authenticated reverse proxy.
-    if a.host != "127.0.0.1" and a.host != "localhost":
+    # Recusa intencionalmente bind público sem proxy reverso autenticado.
+    if a.host not in ("127.0.0.1", "localhost"):
         p.error("Somente loopback IPv4; utilize túnel SSH ou proxy autenticado")
-    server = ThreadingHTTPServer(("127.0.0.1", a.port), handler(a.db))
-    try:
-        print(f"JobFinder: http://127.0.0.1:{a.port}")
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        server.server_close()
+    app = create_dashboard_app(a.db)
+    print(f"JobFinder dashboard: http://127.0.0.1:{a.port}", flush=True)
+    uvicorn.run(app, host="127.0.0.1", port=a.port, timeout_keep_alive=15, access_log=False)
     return 0
 
 

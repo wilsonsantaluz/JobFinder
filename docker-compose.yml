@@ -16,7 +16,7 @@ services:
     command: ["sh","-c","python -m jobfinder dashboard --db /var/lib/jobfinder/jobfinder.sqlite3 --port 18765 & exec python /opt/forward.py 18765"]
     volumes: ["jobfinder-data:/var/lib/jobfinder"]
     ports: ["127.0.0.1:18765:18766"]
-    mem_limit: 256m
+    mem_limit: 384m
   site:
     # Site público de busca (somente leitura). Sem porta publicada: acessível só pela rede interna (proxy).
     image: jobfinder:latest
@@ -27,7 +27,7 @@ services:
     # /edge/turnstile.json ({"sitekey","secret"}) fica só no volume, fora do git; sem o arquivo o Turnstile fica desligado.
     volumes: ["jobfinder-data:/var/lib/jobfinder","jobfinder-edge:/edge:ro"]
     # Salvaguardas para a máquina hospedeira: teto de memória/CPU/processos, sem privilégios, disco raiz somente leitura.
-    mem_limit: 256m
+    mem_limit: 384m
     cpus: 1.0
     pids_limit: 256
     read_only: true

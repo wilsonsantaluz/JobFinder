@@ -1,20 +1,19 @@
-"""CLI unificada: python -m jobfinder <subcomando> [argumentos]."""
+"""CLI unificada com carregamento sob demanda (mantém comandos de ingestão/backup livres de FastAPI)."""
+import importlib
 import sys
 
-from jobfinder.cli import backup, catalog, dashboard, discover, moderate, site
-
 COMMANDS = {
-    "site": ("Site público de busca, API JSON, feed Atom e contas opcionais", site.main),
-    "catalog": ("Serviço contínuo de expansão do catálogo e sincronização de ATS", catalog.main),
-    "dashboard": ("Painel interno de operação (somente leitura, loopback)", dashboard.main),
-    "backup": ("Backup consistente do banco SQLite de contas", backup.main),
-    "moderate": ("Moderação de comentários e banimento de contas (uso do operador)", moderate.main),
-    "discover": ("Execução avulsa de descoberta company-first", discover.main),
-    "legacy-scan": ("Coletor Greenhouse legado (v0.1)", discover.legacy_main),
+    "site": ("Site público (FastAPI + SPA React/MUI), API /api/v1 e contas opcionais", "jobfinder.cli.site:main"),
+    "catalog": ("Serviço contínuo de expansão do catálogo e sincronização de ATS", "jobfinder.cli.catalog:main"),
+    "dashboard": ("Painel interno de operação (FastAPI + React/MUI, somente leitura)", "jobfinder.cli.dashboard:main"),
+    "backup": ("Backup consistente do banco SQLite de contas", "jobfinder.cli.backup:main"),
+    "moderate": ("Moderação de comentários e banimento de contas (uso do operador)", "jobfinder.cli.moderate:main"),
+    "discover": ("Execução avulsa de descoberta company-first", "jobfinder.cli.discover:main"),
+    "legacy-scan": ("Coletor Greenhouse legado (v0.1)", "jobfinder.cli.discover:legacy_main"),
 }
 
 
-def _usage():
+def _usage() -> str:
     lines = ["uso: jobfinder <subcomando> [opções]", "", "subcomandos:"]
     width = max(len(name) for name in COMMANDS)
     for name, (desc, _) in COMMANDS.items():
@@ -24,7 +23,7 @@ def _usage():
     return "\n".join(lines)
 
 
-def main(argv=None):
+def main(argv=None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if not args or args[0] in ("-h", "--help"):
         print(_usage())
@@ -34,7 +33,9 @@ def main(argv=None):
     if entry is None:
         print(f"Subcomando desconhecido: {cmd}\n\n{_usage()}", file=sys.stderr)
         return 2
-    return entry[1](rest)
+    module_name, func_name = entry[1].split(":")
+    fn = getattr(importlib.import_module(module_name), func_name)
+    return fn(rest)
 
 
 if __name__ == "__main__":

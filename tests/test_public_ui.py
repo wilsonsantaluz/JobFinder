@@ -1,86 +1,65 @@
-"""Presentation contracts; these tests deliberately require no browser or packages."""
-from html.parser import HTMLParser
-from http.server import ThreadingHTTPServer
-from pathlib import Path
-from tempfile import TemporaryDirectory
-from threading import Thread
+"""Contratos de apresentação SPA, SEO (OpenGraph/JSON-LD), favicon SVG e CSP."""
+import json
+import re
+import sqlite3
+import tempfile
 import unittest
-from urllib.request import urlopen
+from pathlib import Path
 from xml.etree import ElementTree
 
-from jobfinder.web import public as publicsite
+from fastapi.testclient import TestClient
+
+from jobfinder.api.public import create_public_app
 from tests.test_site import seed
-
-
-class Tags(HTMLParser):
-    def __init__(self, markup):
-        super().__init__()
-        self.tags = []
-        self.feed(markup)
-
-    def handle_starttag(self, tag, attrs):
-        self.tags.append((tag, dict(attrs)))
 
 
 class PublicUiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temp = TemporaryDirectory()
-        db = str(Path(cls.temp.name) / "catalog.sqlite3")
-        seed(db)
-        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), publicsite.handler(db, per_minute=1000))
-        Thread(target=cls.server.serve_forever, daemon=True).start()
-        cls.base = f"http://127.0.0.1:{cls.server.server_port}"
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.db = str(Path(cls.temp.name) / "catalog.sqlite3")
+        seed(cls.db)
+        cls.client = TestClient(create_public_app(cls.db, per_minute=1000))
 
     @classmethod
     def tearDownClass(cls):
-        cls.server.shutdown()
-        cls.server.server_close()
         cls.temp.cleanup()
 
-    def get(self, path):
-        with urlopen(self.base + path, timeout=5) as response:
-            return response.headers, response.read().decode()
+    def test_logo_and_spa_csp(self):
+        res = self.client.get("/")
+        self.assertEqual(res.status_code, 200)
+        csp = res.headers.get("Content-Security-Policy", "")
+        self.assertIn("script-src 'self'", csp)
+        self.assertIn("style-src 'self' 'unsafe-inline'", csp)
+        self.assertIn("frame-ancestors 'none'", csp)
+        svg_res = self.client.get("/brand.svg")
+        self.assertEqual(svg_res.status_code, 200)
+        self.assertIn("image/svg+xml", svg_res.headers.get("Content-Type", ""))
+        self.assertEqual(ElementTree.fromstring(svg_res.text).tag, "{http://www.w3.org/2000/svg}svg")
+        self.assertNotIn("<script", svg_res.text.lower())
 
-    def test_logo_favicon_and_csp(self):
-        headers, body = self.get("/")
-        self.assertIn('rel="icon" type="image/svg+xml" href="/brand.svg?v=', body)
-        self.assertIn('src="/brand.svg?v=', body)
-        self.assertNotIn("script-src", headers["Content-Security-Policy"])
-        headers, svg = self.get("/brand.svg?v=" + publicsite.CSS_VERSION)
-        self.assertEqual(headers["Content-Type"], "image/svg+xml")
-        self.assertEqual(ElementTree.fromstring(svg).tag, "{http://www.w3.org/2000/svg}svg")
-        self.assertNotIn("<script", svg.lower())
+    def test_spa_routes_and_seo_meta_injection(self):
+        for path in ("/", "/empresas", "/sobre", "/privacidade", "/entrar", "/cadastro", "/recuperar", "/conta"):
+            res = self.client.get(path)
+            self.assertEqual(res.status_code, 200, path)
+            self.assertIn('property="og:title"', res.text)
+            self.assertIn('rel="canonical"', res.text)
 
-    def test_external_filter_controls_preserve_single_get_form(self):
-        _, body = self.get("/?q=python&empresa=Acme&uf=SP&ordem=empresa")
-        tags = Tags(body).tags
-        forms = [attrs for tag, attrs in tags if tag == "form" and attrs.get("id") == "job-search"]
-        self.assertEqual(len(forms), 1)
-        self.assertEqual(forms[0]["method"], "get")
-        selects = {attrs["name"] for tag, attrs in tags if tag == "select" and attrs.get("form") == "job-search"}
-        self.assertEqual(selects, {"familia", "nivel", "modo", "pais", "uf", "cidade", "periodo", "ordem"})
-        self.assertIn('name="empresa" value="Acme"', body)
-        self.assertIn('value="empresa" selected', body)
-        self.assertIn('aria-label="Remover filtro SP"', body)
-        self.assertIn('aria-label="Buscar vagas"', body)
-        details = [attrs for tag, attrs in tags if tag == "details" and attrs.get("class") == "filters"]
-        self.assertEqual(len(details), 1)
-        self.assertIn("open", details[0])
-        self.assertIn('class="sidebar"', body)
-        overview = [attrs for tag, attrs in tags if tag == "details" and attrs.get("class") == "hero-overview"]
-        self.assertEqual(len(overview), 1)
-        self.assertNotIn("open", overview[0])
-        self.assertLess(body.index('class="hero-overview"'), body.index('id="job-search"'))
-        self.assertLess(body.index('class="sidebar"'), body.index('class="filters"'))
+        con = sqlite3.connect(self.db)
+        job_id = con.execute("SELECT id FROM postings WHERE ext_id='2'").fetchone()[0]
+        con.close()
+        detail = self.client.get(f"/vaga/{job_id}")
+        self.assertEqual(detail.status_code, 200)
+        self.assertNotIn("<script>alert(1)</script>", detail.text)
+        m = re.search(r'<script type="application/ld\+json">(.*?)</script>', detail.text, re.S)
+        self.assertIsNotNone(m)
+        payload = json.loads(m.group(1).replace("<\\/", "</"))
+        self.assertEqual(payload["@type"], "JobPosting")
+        self.assertIn("Software Engineer", payload["title"])
 
-    def test_public_pages_and_safe_filter_chips(self):
-        for path in ("/", "/empresas", "/sobre", "/privacidade"):
-            _, body = self.get(path)
-            self.assertIn('id="conteudo"', body)
-            self.assertIn('href="#conteudo"', body)
-            self.assertIn('name="viewport"', body)
-        _, body = self.get("/?empresa=%3Cscript%3Ealert(1)%3C/script%3E")
-        self.assertNotIn("<script>", body)
-        self.assertIn("&lt;script&gt;", body)
-        self.assertIn("0 resultados", body)
+        self.assertEqual(self.client.get("/vaga/999999").status_code, 404)
+        self.assertEqual(self.client.get("/rota-inexistente").status_code, 404)
+
+
+if __name__ == "__main__":
+    unittest.main()

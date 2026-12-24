@@ -1,11 +1,14 @@
-"""CLI do site público de busca de vagas."""
+"""CLI do site público (FastAPI + Uvicorn + SPA React/MUI)."""
 import argparse
 
-from jobfinder.web.public import BoundedServer, PUBLIC_URL, handler, load_turnstile
+import uvicorn
+
+from jobfinder.api.public import PUBLIC_URL, create_public_app
+from jobfinder.infra.turnstile import load_turnstile
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="jobfinder site", description="Site público de busca de vagas de tecnologia, com contas opcionais.")
+    p = argparse.ArgumentParser(prog="jobfinder site", description="Site público de busca de vagas (FastAPI + React/MUI).")
     p.add_argument("--db", default="jobfinder.sqlite3")
     p.add_argument("--users-db", default="", help="banco de contas; vazio desliga cadastro e login")
     p.add_argument("--host", default="127.0.0.1")
@@ -17,25 +20,17 @@ def main(argv=None):
     p.add_argument("--public-url", default=PUBLIC_URL)
     p.add_argument("--rate", type=int, default=120, help="requisições por minuto por IP")
     a = p.parse_args(argv)
-    server = BoundedServer(
-        (a.host, a.port),
-        handler(
-            a.db,
-            a.trust_proxy,
-            a.rate,
-            a.users_db or None,
-            not a.insecure_cookies,
-            turnstile=load_turnstile(a.turnstile_file) if a.turnstile_file else None,
-            public_url=a.public_url.rstrip("/"),
-        ),
+    app = create_public_app(
+        a.db,
+        trust_proxy=a.trust_proxy,
+        per_minute=a.rate,
+        users_db=a.users_db or None,
+        secure_cookies=not a.insecure_cookies,
+        turnstile=load_turnstile(a.turnstile_file) if a.turnstile_file else None,
+        public_url=a.public_url.rstrip("/"),
     )
     print(f"JobFinder site: http://{a.host}:{a.port} (contas {'ligadas' if a.users_db else 'desligadas'})", flush=True)
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        server.server_close()
+    uvicorn.run(app, host=a.host, port=a.port, timeout_keep_alive=15, limit_concurrency=48, access_log=False)
     return 0
 
 

@@ -1,6 +1,6 @@
 # ADR-0001: Zero dependências externas em runtime (stdlib Python 3.11+)
 
-- **Status:** Aceita
+- **Status:** Parcialmente substituída por [ADR-0005](0005-fastapi-and-react-mui-frontend.md) (core permanece stdlib pura; `api/` usa FastAPI/Uvicorn e `web/` usa React/Vite/MUI)
 - **Data:** 2026-12-23
 
 ## Contexto

@@ -1,4 +1,4 @@
-"""Verificador automatizado de guardrails arquiteturais, Clean Code e SOLID (zero dependências).
+"""Verificador automatizado de guardrails arquiteturais, Clean Code e SOLID.
 
 Uso: python tools/check_guardrails.py
 Retorna 0 se todas as regras passarem; 1 com relatório arquivo:linha em caso de violação.
@@ -17,18 +17,19 @@ MAX_MODULE_LINES = 400
 MAX_FUNCTION_LINES = 80
 
 FORBIDDEN_LAYERS = {
-    "domain": {"infra", "ingestion", "accounts", "web", "cli"},
-    "infra": {"ingestion", "accounts", "web", "cli"},
-    "accounts": {"ingestion", "web", "cli"},
-    "ingestion": {"web", "cli"},
-    "web": {"cli"},
+    "domain": {"infra", "ingestion", "accounts", "api", "cli"},
+    "infra": {"ingestion", "accounts", "api", "cli"},
+    "accounts": {"ingestion", "api", "cli"},
+    "ingestion": {"api", "cli"},
+    "api": {"cli"},
 }
 
 DOMAIN_FORBIDDEN_STDLIB = {
     "sqlite3", "urllib", "http", "socket", "smtplib", "subprocess", "os", "pathlib", "ssl",
 }
 
-WEB_WRITE_TOKENS = ("INSERT ", "UPDATE ", "DELETE ", "ALTER TABLE", "CREATE TABLE", "DROP TABLE")
+API_ALLOWED_EXTERNAL = {"fastapi", "pydantic", "starlette", "uvicorn"}
+API_WRITE_TOKENS = ("INSERT ", "UPDATE ", "DELETE ", "ALTER TABLE", "CREATE TABLE", "DROP TABLE")
 STRAY_ROOT_SUFFIXES = (".py", ".css", ".json")
 
 
@@ -75,19 +76,23 @@ def check_root_cleanliness(root: Path = REPO_ROOT) -> list[str]:
     violations = []
     for item in sorted(root.iterdir()):
         if item.is_file() and item.suffix in STRAY_ROOT_SUFFIXES:
-            violations.append(f"{item.name}:1 [root-clean] arquivo solto na raiz (mova para jobfinder/, config/ ou tools/)")
+            violations.append(f"{item.name}:1 [root-clean] arquivo solto na raiz (mova para jobfinder/, config/, web/ ou tools/)")
     return violations
 
 
-def check_pyproject_zero_deps(root: Path = REPO_ROOT) -> list[str]:
+def check_pyproject_deps(root: Path = REPO_ROOT) -> list[str]:
     pyproject = root / "pyproject.toml"
     if not pyproject.exists():
-        return ["pyproject.toml:1 [zero-deps] arquivo pyproject.toml ausente"]
+        return ["pyproject.toml:1 [deps-boundary] arquivo pyproject.toml ausente"]
     data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
     deps = data.get("project", {}).get("dependencies", [])
-    if deps:
-        return [f"pyproject.toml:1 [zero-deps] dependências externas não permitidas: {deps}"]
-    return []
+    allowed_names = {"fastapi", "uvicorn"}
+    violations = []
+    for dep in deps:
+        pkg = dep.split(">=")[0].split("<")[0].split("==")[0].split("[")[0].strip().lower()
+        if pkg not in allowed_names:
+            violations.append(f"pyproject.toml:1 [deps-boundary] dependência não autorizada em runtime: {dep}")
+    return violations
 
 
 def check_layer_boundaries(parsed) -> list[str]:
@@ -121,7 +126,6 @@ def check_circular_imports(parsed) -> list[str]:
         src_mod = _module_name(py_file)
         for mod, _, _ in _iter_imports(tree):
             if mod in modules and mod != src_mod:
-                # Ignora subpacote importando seu próprio __init__ implícito e vice-versa em re-export intencional
                 if src_mod.startswith(mod + ".") or mod.startswith(src_mod + "."):
                     continue
                 graph[src_mod].add(mod)
@@ -172,10 +176,13 @@ def check_domain_purity(parsed) -> list[str]:
     return violations
 
 
-def check_stdlib_only(parsed) -> list[str]:
-    allowed = set(sys.stdlib_module_names) | {"jobfinder"}
+def check_external_import_boundaries(parsed) -> list[str]:
+    """Core (domain, infra, accounts, ingestion) permanece stdlib pura; FastAPI/Uvicorn restritos a api/cli."""
+    stdlib = set(sys.stdlib_module_names) | {"jobfinder"}
     violations = []
     for py_file, _, tree in parsed:
+        layer = _layer_of(py_file)
+        allowed = stdlib | API_ALLOWED_EXTERNAL if layer in ("api", "cli") else stdlib
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 mods = [a.name.split(".")[0] for a in node.names]
@@ -185,20 +192,20 @@ def check_stdlib_only(parsed) -> list[str]:
                 continue
             for root_mod in mods:
                 if root_mod not in allowed:
-                    violations.append(f"{_rel(py_file)}:{node.lineno} [stdlib-only] dependência externa não permitida: {root_mod}")
+                    violations.append(f"{_rel(py_file)}:{node.lineno} [deps-boundary] import externo não permitido em '{layer}': {root_mod}")
     return violations
 
 
-def check_web_readonly(parsed) -> list[str]:
+def check_api_readonly(parsed) -> list[str]:
     violations = []
     for py_file, _, tree in parsed:
-        if _layer_of(py_file) != "web":
+        if _layer_of(py_file) != "api":
             continue
         for node in ast.walk(tree):
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
                 upper = node.value.upper()
-                if any(tok in upper for tok in WEB_WRITE_TOKENS):
-                    violations.append(f"{_rel(py_file)}:{node.lineno} [web-readonly] SQL de escrita em web/: {node.value[:60]!r}")
+                if any(tok in upper for tok in API_WRITE_TOKENS):
+                    violations.append(f"{_rel(py_file)}:{node.lineno} [api-readonly] SQL de escrita em api/: {node.value[:60]!r}")
     return violations
 
 
@@ -225,15 +232,11 @@ def check_clean_code(parsed) -> list[str]:
 def check_paths_and_assets() -> list[str]:
     sys.path.insert(0, str(REPO_ROOT))
     from jobfinder import paths
-    from jobfinder.web import public as public_web
 
     violations = []
     targets = (
         paths.CONFIG_DIR,
         paths.ASSETS_DIR,
-        paths.STATIC_DIR,
-        paths.SITE_CSS,
-        paths.DASHBOARD_CSS,
         paths.BRAND_SVG,
         paths.DEFAULT_DISCOVERY_CONFIG,
         paths.DEFAULT_ATS_SEEDS,
@@ -242,8 +245,6 @@ def check_paths_and_assets() -> list[str]:
     for target in targets:
         if not target.exists():
             violations.append(f"{target} [paths] caminho ausente")
-    if public_web.CSS_VERSION == "0":
-        violations.append("jobfinder/web/public/ui.py [paths] CSS_VERSION inválido ('0')")
     return violations
 
 
@@ -251,12 +252,12 @@ def run_all_checks(root: Path = REPO_ROOT) -> list[str]:
     parsed = _parse_files(root / "jobfinder")
     violations: list[str] = []
     violations.extend(check_root_cleanliness(root))
-    violations.extend(check_pyproject_zero_deps(root))
+    violations.extend(check_pyproject_deps(root))
     violations.extend(check_layer_boundaries(parsed))
     violations.extend(check_circular_imports(parsed))
     violations.extend(check_domain_purity(parsed))
-    violations.extend(check_stdlib_only(parsed))
-    violations.extend(check_web_readonly(parsed))
+    violations.extend(check_external_import_boundaries(parsed))
+    violations.extend(check_api_readonly(parsed))
     violations.extend(check_clean_code(parsed))
     violations.extend(check_paths_and_assets())
     return violations
@@ -269,7 +270,7 @@ def main() -> int:
         for item in violations:
             print(f"  - {item}", file=sys.stderr)
         return 1
-    print("GUARDRAILS OK: arquitetura, ciclos, pureza de domínio, stdlib-only, web read-only, Clean Code e assets verificados.")
+    print("GUARDRAILS OK: arquitetura, ciclos, pureza de domínio, fronteira de deps, api read-only, Clean Code e assets verificados.")
     return 0
 
 

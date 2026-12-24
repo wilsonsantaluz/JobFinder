@@ -6,10 +6,11 @@ Registros curtos e versionados das decisões arquiteturais relevantes do JobFind
 
 | ID | Título | Status |
 |---|---|---|
-| [0001](0001-stdlib-only-runtime.md) | Zero dependências externas em runtime (stdlib Python 3.11+) | Aceita |
+| [0001](0001-stdlib-only-runtime.md) | Zero dependências externas em runtime (stdlib Python 3.11+) | Parcialmente substituída (ADR-0005) |
 | [0002](0002-company-first-and-freshness.md) | Coleta *company-first* e política conservadora de frescor | Aceita |
 | [0003](0003-split-sqlite-read-write-isolation.md) | Isolamento de escrita em dois bancos SQLite separados | Aceita |
 | [0004](0004-layered-clean-architecture.md) | Pacote em camadas com Clean Architecture e guardrails automatizados | Aceita |
+| [0005](0005-fastapi-and-react-mui-frontend.md) | API REST FastAPI e Front-ends em React + TypeScript + Vite + MUI | Aceita |
 
 ## Quando criar uma nova ADR
 

@@ -1,47 +1,33 @@
-# JobFinder — Design System
+# JobFinder — Design System (React + MUI)
 
-A interface pública combina uma busca orientada a resultados com uma identidade independente. O site permanece server-rendered, sem framework de frontend, fontes remotas ou JavaScript próprio.
+O portal público e o painel interno compartilham o mesmo tema MUI em [`web/src/theme/theme.ts`](../web/src/theme/theme.ts), preservando a identidade visual **Índigo + superfícies limpas claro/escuro** com alternância manual e detecção automática de `prefers-color-scheme`.
 
-## Identidade e tokens
+## Tokens de cor
 
-- Símbolo original em `assets/brand.svg`: lupa com um check, representando busca e verificação. O mesmo arquivo é o favicon.
-- Índigo para ações e navegação; verde reservado a confirmação; âmbar para avisos; vermelho para operações destrutivas.
-- Superfícies claras e escuras em `jobfinder/web/static/site.css`, selecionadas automaticamente por `prefers-color-scheme`. As cores semânticas são tokens; não criar paletas particulares nas páginas.
-- Tipografia do sistema, espaçamento responsivo, cantos de 10/18 px, foco visível e transições suaves. A preferência `prefers-reduced-motion` desativa as transições.
-- Marcas de empresa usam iniciais determinísticas, não logotipos oficiais inventados nem imagens de terceiros.
+| Token | Tema Claro | Tema Escuro | Uso |
+|---|---|---|---|
+| Fundo (`background.default`) | `#f5f6fa` | `#101522` | Página base |
+| Superfície (`background.paper`) | `#ffffff` | `#181f30` | Cards, AppBar, modais, sidebar |
+| Texto primário | `#172039` | `#f1f4ff` | Títulos e conteúdo principal |
+| Texto secundário | `#566581` | `#aab6ce` | Metadados e legendas |
+| Borda (`divider`) | `#dfe4ed` | `#303b52` | Contornos `1px solid` (sem sombras pesadas) |
+| Primária (`primary.main`) | `#4d52d1` | `#9ca7ff` | CTAs, links e estado ativo |
+| Sucesso (`success.main`) | `#08765b` | `#76e5bc` | Selo Nova, Remoto, verificação |
+| Aviso (`warning.main`) | `#944b14` | `#f6c38b` | Alertas, código de recuperação |
+| Erro (`error.main`) | `#ad263b` | `#ffb1bf` | Validação e exclusão de conta |
 
-## Componentes
+## Padrões de componentes
 
-| Componente | Onde |
-|---|---|
-| Símbolo, ícones, marcas de empresa, métricas | `jobfinder/web/public/ui.py`, `assets/brand.svg` |
-| Header, navegação, rodapé, skip link | `jobfinder.web.public.ui.shell` |
-| Busca, filtros e ordenação | `jobfinder.web.public.ui.form` |
-| Cards de vagas, empresas, estados vazios | `jobfinder.web.public.ui.card`, `jobfinder.web.public.pages.page_companies`, `jobfinder/web/static/site.css` |
-| Detalhes, histórico, comentários, formulários | Funções `page_*` em `jobfinder/web/public/pages.py` |
-
-A busca usa um único formulário GET. Controles externos na sidebar de filtros e na ordenação pertencem ao formulário via atributo HTML `form="job-search"`. Isso mantém filtros combinados, paginação, URLs compartilháveis, API e feed existentes. Estado/cidade mantém a seleção em duas etapas: aplicar o estado para listar suas cidades.
-
-A barra de pesquisa permanece visível e a visão geral (apresentação, métricas e atualização) é um expander nativo fechado inicialmente. Os filtros continuam no painel lateral, aberto por padrão; em telas estreitas, ficam acima dos resultados. Os cards reorganizam seus campos sem rolagem horizontal. Não há dependência de JavaScript. A conta usa uma coluna central com largura uniforme, espaçamento explícito entre perfil, atividade e dados, sem sobreposição dos cartões; ações de exportação e exclusão ficam isoladas do histórico.
-
-## Segurança, dados e deploy
-
-A refatoração visual não altera SQL, coletores, persistência, Turnstile, política CSP ou contratos JSON/Atom. Os formulários de autenticação aceitam senhas com pelo menos 6 caracteres, preservam CSRF e rejeitam origens externas; atrás do proxy, a origem esperada é a URL pública configurada. Respostas de autenticação não são armazenadas pelo navegador/CDN. CSS e SVG são servidos pelo mesmo domínio com versionamento de cache. Não há migração de dados nem fontes externas. A página pessoal e a foto do autor foram retiradas; o único link institucional externo é o repositório do projeto no GitHub.
+- `elevation={0}` em `Card`/`Paper` com bordas sutis `1px solid`.
+- `borderRadius`: `12px` em cards, `10px` em botões/inputs, `8px` em chips.
+- Botões com `textTransform: 'none'`.
+- `AppBar` fixa com fundo translúcido e `backdropFilter: 'blur(12px)'`.
+- Modais com `scroll="paper"` (cabeçalho e rodapé sempre visíveis).
+- Marcas de empresa (`CompanyMark`) com iniciais determinísticas, sem logotipos externos inventados.
+- Busca reativa com debounce (300 ms) sincronizada com querystring; filtros `Estado → Cidade` imediatos; layout mestre-detalhe no desktop (`lg+`) e `Drawer` de filtros no mobile.
 
 ## Validação
 
 ```bash
-python -m unittest discover -s tests -v
+cd web && npm run typecheck && npm run build
 ```
-
-Para a inspeção visual, use o script de desenvolvimento abaixo em um ambiente com Playwright e Chromium, **sem apontar para os bancos de produção**. Ele usa exclusivamente bancos temporários e dados sintéticos, verifica rotas, ausência de overflow horizontal, busca, filtros, ordenação, cadastro e conta, e grava PNGs desktop/mobile claro e escuro:
-
-```bash
-python -m pip install playwright
-python -m playwright install chromium
-python tools/visual_check.py --output ./visual-check
-```
-
-O Playwright é opcional, apenas para desenvolvimento; não faz parte da imagem ou do runtime. Se houver Chromium do sistema, informe `--chromium /caminho/para/chromium`.
-
-Antes do deploy, confira as capturas e os testes: a main dispara deploy residencial por padrão. Commits de revisão podem usar `[skip ci]` para evitar reiniciar a aplicação enquanto a validação está pendente.

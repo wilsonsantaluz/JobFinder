@@ -2,6 +2,20 @@
 
 Todas as mudanças relevantes do JobFinder são documentadas neste arquivo, seguindo [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [1.0.0] — 2026-12-23
+
+### Added
+- Camada de API REST **FastAPI** (`jobfinder/api/`) com `/api/v1/jobs`, `/api/v1/jobs/{id}`, `/api/v1/facets`, `/api/v1/companies`, `/api/v1/auth/*`, `/api/v1/account/*`, `/api/v1/dashboard/*`, documentação OpenAPI (`/docs`) e alias legado `/api/vagas`.
+- Injeção server-side de SEO/OpenGraph (`og:*`), `canonical` e `JSON-LD JobPosting` nas rotas SPA `/vaga/{id}` e `/`.
+- Front-end público moderno em **React 19 + TypeScript + Vite + MUI** (`web/index.html`) com busca instantânea, filtros reativos `UF → Cidade`, layout mestre-detalhe no desktop, Drawer mobile, tema claro/escuro manual e autenticação por cookie `HttpOnly` + `X-CSRF-Token`.
+- Painel interno de operação migrado para **React + MUI** (`web/dashboard.html`) com KPIs, barras de distribuição por estado, rodadas recentes e 5 tabelas paginadas.
+- ADR [`0005-fastapi-and-react-mui-frontend.md`](docs/adr/0005-fastapi-and-react-mui-frontend.md).
+
+### Changed
+- `jobfinder/web/` substituído por `jobfinder/api/` + `web/`; `turnstile.py` movido para `jobfinder/infra/turnstile.py`.
+- `Dockerfile` convertido para build multi-stage (`node:22-alpine` → `python:3.12-slim` sem Node.js em produção) e `.github/workflows/ci.yml` atualizado com build TypeScript/Vite.
+- `tools/check_guardrails.py` atualizado para garantir core (`domain`, `infra`, `accounts`, `ingestion`) 100% stdlib e `api/` estritamente read-only.
+
 ## [Unreleased]
 
 ### Added
