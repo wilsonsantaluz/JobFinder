@@ -159,14 +159,15 @@ def apply_listing(db, board_row, raw, now, close_missing=True):
         seen = set()
         for j in rows:
             seen.add(j["ext_id"])
+            company = j.get("company") or board_row["company"]       # boards de grupos trazem o nome de cada empresa
             current = db.execute("SELECT id,status FROM postings WHERE ats=? AND board=? AND ext_id=?", (ats, board, j["ext_id"])).fetchone()
             if current is None:
                 db.execute("""INSERT INTO postings(ats,board,ext_id,company,domain,title,location,country,remote,url,department,
                     description,family,seniority,tags,posted_at,first_seen,last_seen,status,baseline,search,city,city_key,uf)
                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'open',?,?,?,?,?)""",
-                    (ats, board, j["ext_id"], board_row["company"], board_row["domain"], j["title"][:300], j["location"][:300],
+                    (ats, board, j["ext_id"], company, board_row["domain"], j["title"][:300], j["location"][:300],
                      j["country"], j["remote"], j["url"], j["department"][:200], j["description"], j["family"], j["seniority"],
-                     j["tags"], j["posted"], now, now, int(baseline), search_text(board_row["company"], j),
+                     j["tags"], j["posted"], now, now, int(baseline), search_text(company, j),
                      j["city"], taxonomy.norm(j["city"]), j["uf"]))
                 new += 1
             else:
@@ -175,8 +176,8 @@ def apply_listing(db, board_row, raw, now, close_missing=True):
                 db.execute("""UPDATE postings SET title=?,location=?,country=?,remote=?,url=?,department=?,description=?,family=?,
                     seniority=?,tags=?,posted_at=COALESCE(?,posted_at),last_seen=?,status='open',closed_at=NULL,company=?,search=?,city=?,city_key=?,uf=? WHERE id=?""",
                     (j["title"][:300], j["location"][:300], j["country"], j["remote"], j["url"], j["department"][:200],
-                     j["description"], j["family"], j["seniority"], j["tags"], j["posted"], now, board_row["company"],
-                     search_text(board_row["company"], j), j["city"], taxonomy.norm(j["city"]), j["uf"], current["id"]))
+                     j["description"], j["family"], j["seniority"], j["tags"], j["posted"], now, company,
+                     search_text(company, j), j["city"], taxonomy.norm(j["city"]), j["uf"], current["id"]))
         prev_open = db.execute("SELECT count(*) FROM postings WHERE ats=? AND board=? AND status='open'", (ats, board)).fetchone()[0] - new - reopened
         streak = board_row["empty_streak"]
         if not close_missing:

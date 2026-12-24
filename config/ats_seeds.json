@@ -285,6 +285,11 @@
    "ats": "greenhouse",
    "board": "agibank",
    "company": "Agibank"
+  },
+  {
+   "ats": "inhire",
+   "board": "banni",
+   "company": "Banni"
   }
  ]
 }

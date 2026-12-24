@@ -141,7 +141,7 @@ class AdapterTests(unittest.TestCase):
         api = "https://api.inhire.app"
         root = {"jobsPage": [{"jobId": "t1", "displayName": "Banco de Talentos", "status": "published"}],
                 "otherCareerPages": [{"careerPage": "qore", "name": "Qore"}, {"careerPage": "../evil"}]}
-        qore = {"jobsPage": [{"jobId": "j1", "displayName": "Engenheiro de Software Sênior", "status": "published", "workplaceType": "Hybrid",
+        qore = {"tenantName": "Qore", "jobsPage": [{"jobId": "j1", "displayName": "Engenheiro de Software Sênior", "status": "published", "workplaceType": "Hybrid",
                               "location": "São Paulo, SP, BR"}, {"jobId": "j2", "displayName": "Rascunho", "status": "draft"},
                              {"jobId": "j1", "displayName": "Duplicada", "status": "published"}]}
         fake = Fake({api + "/tenants/public/config/resolve/integra": json.dumps({"tenant": {"id": "banni"}}),
@@ -150,7 +150,7 @@ class AdapterTests(unittest.TestCase):
         raw = ats.fetch_inhire(fake, "integra")
         self.assertEqual([(j["ext_id"], j["url"]) for j in raw], [("j1", "https://integra.inhire.app/qore/vagas/j1")])
         job = ats.tech_jobs(raw)[0]
-        self.assertEqual((job["remote"], job["country"]), ("hybrid", "BR"))
+        self.assertEqual((job["remote"], job["country"], job["company"]), ("hybrid", "BR", "Qore"))
         self.assertEqual([h for h in fake.headers if h], [{"x-tenant": "banni"}] * 2)       # tenant resolvido, não o rótulo do host
         self.assertFalse([u for u in fake.calls if "evil" in u])
 
@@ -164,6 +164,23 @@ class AdapterTests(unittest.TestCase):
             ats.fetch_inhire(Fake({api + "/tenants/public/config/resolve/x": json.dumps({"tenant": {}})}), "x")
         with self.assertRaises(ValueError):
             ats.fetch_inhire(Fake({}), "../evil")
+
+    def test_group_board_stores_each_companys_own_name(self):
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        ats.ensure_schema(db)
+        ats.add_board(db, "inhire", "banni", "Banni")
+        api = "https://api.inhire.app"
+        page = {"tenantName": "Conveste", "jobsPage": [{"jobId": "c1", "displayName": "Desenvolvedor Sênior", "status": "published",
+                                                      "workplaceType": "On-site", "location": "Goiânia, GO, BR"}]}
+        fake = Fake({api + "/tenants/public/config/resolve/banni": json.dumps({"tenant": {"id": "banni"}}),
+                     api + "/job-posts/public/pages": json.dumps({"tenantName": "Banni", "jobsPage": [], "otherCareerPages": [{"careerPage": "conveste"}]}),
+                     api + "/job-posts/public/pages/careerPage/conveste": json.dumps(page)})
+        ats.scan_board(db, fake, db.execute("SELECT * FROM ats_boards").fetchone())
+        row = db.execute("SELECT company,uf,city,search FROM postings").fetchone()
+        self.assertEqual((row["company"], row["uf"], row["city"]), ("Conveste", "GO", "Goiânia"))
+        self.assertIn("conveste", row["search"])
+        db.close()
 
     def test_solides_paginates_and_keeps_only_open_visible_jobs(self):
         def job(i, state="em_andamento", hidden=False, **kw):

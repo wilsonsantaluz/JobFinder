@@ -29,8 +29,9 @@ def load_json(client, url, headers=None):
 
 
 def _job(ext_id, title, url, location="", department="", posted=None, description="",
-         flag=None, workplace=None, country_hint=""):
-    return {"ext_id": str(ext_id), "title": str(title or "").strip(), "url": str(url or ""),
+         flag=None, workplace=None, country_hint="", company=""):
+    """`company` só é preenchido quando o board agrupa várias empresas (ex.: InHire); vazio = nome do board."""
+    return {"company": str(company or "").strip(), "ext_id": str(ext_id), "title": str(title or "").strip(), "url": str(url or ""),
             "location": str(location or "").strip(), "department": str(department or "").strip(),
             "posted": to_epoch(posted), "description": plain(description), "flag": flag,
             "workplace": workplace, "country_hint": country_hint}
@@ -185,7 +186,7 @@ def fetch_inhire(client, board):
                 continue
             seen.add(job_id)
             out.append(_job(job_id, name, f"https://{board}.inhire.app/{prefix}vagas/{job_id}", j.get("location"),
-                            workplace=j.get("workplaceType"), country_hint="BR" if str(j.get("location", "")).endswith(", BR") else ""))
+                            workplace=j.get("workplaceType"), company=page.get("tenantName"), country_hint="BR" if str(j.get("location", "")).endswith(", BR") else ""))
     return out
 
 
