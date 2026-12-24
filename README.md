@@ -301,7 +301,7 @@ Banco **`users.sqlite3`** (somente o container `site` grava): `users`, `sessions
 
 | Rota | Descrição |
 |---|---|
-| `/` | Busca: texto livre (sem acento, todos os termos), área, nível, modalidade, local (Brasil / Brasil + remoto global / remoto global), período, ordem |
+| `/` | Busca: texto livre (sem acento, todos os termos), área, nível, modalidade, local (Brasil / Exterior / Brasil + remoto global / remoto global), período, ordem |
 | `/vaga/<id>` | Detalhe, resumo do anúncio, datas, última verificação e botão para a página oficial (`rel="nofollow noopener noreferrer"`) |
 | `/empresas` | Empresas com vagas abertas |
 | `/sobre` | Como funciona e limites |
