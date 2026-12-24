@@ -51,7 +51,7 @@ CAREER = re.compile(r"trabalhe.conosco|venha.fazer.parte|carreiras?|oportunidade
                     r"talentos|careers?|join.us|jobs|work.with.us|vagas", re.I)
 ATS = {"job-boards.greenhouse.io", "boards.greenhouse.io", "jobs.lever.co", "jobs.ashbyhq.com",
        "jobs.quickin.io", "apply.workable.com", "jobs.smartrecruiters.com", "careers.smartrecruiters.com"}
-ATS_SUFFIX = (".recruitee.com", ".gupy.io")
+ATS_SUFFIX = (".recruitee.com", ".gupy.io", ".inhire.app", ".vagas.solides.com.br")
 
 
 def is_ats_host(host):
@@ -106,10 +106,10 @@ def adapter_for(url):
         return "workable", first
     if host in ("jobs.smartrecruiters.com", "careers.smartrecruiters.com") and first and slug.fullmatch(first):
         return "smartrecruiters", first
-    for suffix, name in ((".recruitee.com", "recruitee"), (".gupy.io", "gupy")):
+    for suffix, name in ((".recruitee.com", "recruitee"), (".gupy.io", "gupy"), (".inhire.app", "inhire"), (".vagas.solides.com.br", "solides")):
         if host.endswith(suffix):
             label = host[:-len(suffix)]
-            if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,60}", label) and label not in ("portal", "www", "careers", "jobs", "api"):
+            if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,60}", label) and label not in ("portal", "www", "careers", "jobs", "api", "app", "auth", "cdn", "files", "vagas"):
                 return name, label
     if is_ats_host(host):
         return "unsupported_ats", None

@@ -9,7 +9,7 @@ export function AboutPage() {
         </Typography>
         <Typography variant="body1" color="text.secondary" paragraph>
           O JobFinder lê periodicamente as <strong>páginas de carreira e as APIs públicas</strong> das empresas
-          (Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Recruitee e Gupy) e guarda apenas vagas de{" "}
+          (Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Recruitee, Gupy, InHire e Sólides) e guarda apenas vagas de{" "}
           <strong>tecnologia</strong>: desenvolvimento, dados, IA, DevOps/SRE, segurança, QA, arquitetura e liderança técnica.
           É gratuito e independente: não vende análise de currículo nem intermedia candidaturas.
         </Typography>

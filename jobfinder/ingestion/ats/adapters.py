@@ -23,8 +23,8 @@ def to_epoch(value):
         return None
 
 
-def load_json(client, url):
-    raw, _ = client.get(url)
+def load_json(client, url, headers=None):
+    raw, _ = client.get(url, headers) if headers else client.get(url)
     return json.loads(raw)
 
 
@@ -153,7 +153,72 @@ def fetch_gupy(client, board):
     return out
 
 
+INHIRE_API = "https://api.inhire.app"
+INHIRE_MAX_PAGES = 12
+
+
+def fetch_inhire(client, board):
+    """InHire: o rótulo do host ({board}.inhire.app) é resolvido para o tenant; páginas-irmãs do grupo entram na mesma leitura.
+
+    Qualquer falha (inclusive de uma página-irmã) propaga: leitura parcial nunca pode encerrar vagas.
+    """
+    if not LABEL.match(board):
+        raise ValueError("Board InHire inválido")
+    tenant = ((load_json(client, f"{INHIRE_API}/tenants/public/config/resolve/{board}").get("tenant") or {}).get("id") or "")
+    if not LABEL.match(str(tenant)):
+        raise ValueError("InHire: empresa não encontrada")
+    headers = {"x-tenant": tenant}
+    root = load_json(client, f"{INHIRE_API}/job-posts/public/pages", headers)
+    pages = [("", root)]
+    for other in (root.get("otherCareerPages") or [])[:INHIRE_MAX_PAGES]:
+        slug = str((other or {}).get("careerPage") or "")
+        if LABEL.match(slug):
+            pages.append((slug, load_json(client, f"{INHIRE_API}/job-posts/public/pages/careerPage/{slug}", headers)))
+    out, seen = [], set()
+    for slug, page in pages:
+        if not isinstance(page.get("jobsPage"), list):
+            raise ValueError("Resposta InHire inválida")
+        prefix = f"{slug}/" if slug else ""
+        for j in page["jobsPage"]:
+            job_id, name = str(j.get("jobId") or ""), str(j.get("displayName") or "").strip()
+            if not job_id or job_id in seen or j.get("status") != "published" or "banco de talentos" in name.lower():
+                continue
+            seen.add(job_id)
+            out.append(_job(job_id, name, f"https://{board}.inhire.app/{prefix}vagas/{job_id}", j.get("location"),
+                            workplace=j.get("workplaceType"), country_hint="BR" if str(j.get("location", "")).endswith(", BR") else ""))
+    return out
+
+
+SOLIDES_API = "https://apigw.solides.com.br/jobs/v3/home/vacancy"
+SOLIDES_MAX_PAGES = 20
+
+
+def fetch_solides(client, board):
+    """Sólides: vagas públicas da empresa ({board}.vagas.solides.com.br), paginadas; só vagas em andamento e não ocultas."""
+    if not LABEL.match(board):
+        raise ValueError("Board Sólides inválido")
+    out, page = [], 1
+    while True:
+        data = load_json(client, f"{SOLIDES_API}?slug={board}&page={page}&take=50").get("data") or {}
+        items = data.get("data")
+        if not isinstance(items, list) or not isinstance(data.get("totalPages"), int):
+            raise ValueError("Resposta Sólides inválida")
+        for j in items:
+            if j.get("currentState") != "em_andamento" or j.get("isHiddenJob") or not j.get("id"):
+                continue
+            addr = j.get("address") or {}
+            place = ", ".join(x for x in ((j.get("city") or {}).get("name"), (j.get("state") or {}).get("code"),
+                                          (addr.get("country") or {}).get("name")) if x)
+            out.append(_job(j["id"], j.get("title"), f"https://{board}.vagas.solides.com.br/vaga/{j['id']}", place,
+                            description=j.get("description"), workplace="remoto" if j.get("homeOffice") else j.get("jobType"),
+                            country_hint=(addr.get("country") or {}).get("code") or ""))
+        if page >= data["totalPages"] or page >= SOLIDES_MAX_PAGES:
+            return out
+        page += 1
+
+
 ADAPTERS = {"greenhouse": fetch_greenhouse, "lever": fetch_lever, "ashby": fetch_ashby,
             "smartrecruiters": fetch_smartrecruiters, "workable": fetch_workable,
-            "recruitee": fetch_recruitee, "gupy": fetch_gupy}
+            "recruitee": fetch_recruitee, "gupy": fetch_gupy,
+            "inhire": fetch_inhire, "solides": fetch_solides}
 PROBE_ORDER = ("greenhouse", "lever", "ashby", "gupy", "smartrecruiters", "workable", "recruitee")

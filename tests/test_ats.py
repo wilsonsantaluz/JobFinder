@@ -9,8 +9,10 @@ class Fake:
     def __init__(self, routes):
         self.routes = routes
         self.calls = []
-    def get(self, url):
+        self.headers = []
+    def get(self, url, headers=None):
         self.calls.append(url)
+        self.headers.append(headers)
         value = self.routes.get(url)
         if isinstance(value, Exception):
             raise value
@@ -134,6 +136,50 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual([j["ext_id"] for j in raw], ["9"])
         with self.assertRaises(ValueError):
             ats.fetch_recruitee(Fake({}), "../evil")
+
+    def test_inhire_resolves_tenant_and_reads_sibling_pages(self):
+        api = "https://api.inhire.app"
+        root = {"jobsPage": [{"jobId": "t1", "displayName": "Banco de Talentos", "status": "published"}],
+                "otherCareerPages": [{"careerPage": "qore", "name": "Qore"}, {"careerPage": "../evil"}]}
+        qore = {"jobsPage": [{"jobId": "j1", "displayName": "Engenheiro de Software Sênior", "status": "published", "workplaceType": "Hybrid",
+                              "location": "São Paulo, SP, BR"}, {"jobId": "j2", "displayName": "Rascunho", "status": "draft"},
+                             {"jobId": "j1", "displayName": "Duplicada", "status": "published"}]}
+        fake = Fake({api + "/tenants/public/config/resolve/integra": json.dumps({"tenant": {"id": "banni"}}),
+                     api + "/job-posts/public/pages": json.dumps(root),
+                     api + "/job-posts/public/pages/careerPage/qore": json.dumps(qore)})
+        raw = ats.fetch_inhire(fake, "integra")
+        self.assertEqual([(j["ext_id"], j["url"]) for j in raw], [("j1", "https://integra.inhire.app/qore/vagas/j1")])
+        job = ats.tech_jobs(raw)[0]
+        self.assertEqual((job["remote"], job["country"]), ("hybrid", "BR"))
+        self.assertEqual([h for h in fake.headers if h], [{"x-tenant": "banni"}] * 2)       # tenant resolvido, não o rótulo do host
+        self.assertFalse([u for u in fake.calls if "evil" in u])
+
+    def test_inhire_partial_reads_and_unknown_tenants_fail(self):
+        api = "https://api.inhire.app"
+        base = {api + "/tenants/public/config/resolve/x": json.dumps({"tenant": {"id": "x"}}),
+                api + "/job-posts/public/pages": json.dumps({"jobsPage": [], "otherCareerPages": [{"careerPage": "irma"}]})}
+        with self.assertRaises(HTTPError):                       # página-irmã fora do ar: nada de leitura parcial
+            ats.fetch_inhire(Fake(base), "x")
+        with self.assertRaises(ValueError):
+            ats.fetch_inhire(Fake({api + "/tenants/public/config/resolve/x": json.dumps({"tenant": {}})}), "x")
+        with self.assertRaises(ValueError):
+            ats.fetch_inhire(Fake({}), "../evil")
+
+    def test_solides_paginates_and_keeps_only_open_visible_jobs(self):
+        def job(i, state="em_andamento", hidden=False, **kw):
+            return {"id": i, "title": f"Vaga {i}", "currentState": state, "isHiddenJob": hidden, "jobType": "presencial", "homeOffice": False,
+                    "city": {"name": "Belo Horizonte"}, "state": {"code": "MG"}, "address": {"country": {"name": "Brasil", "code": "BR"}}, **kw}
+        base = "https://apigw.solides.com.br/jobs/v3/home/vacancy?slug=acme&page=%d&take=50"
+        body = lambda items, total: json.dumps({"success": True, "data": {"totalPages": total, "data": items}})
+        fake = Fake({base % 1: body([job(1, title="Desenvolvedor Backend Pleno"), job(2, "encerrada"), job(3, hidden=True)], 2),
+                     base % 2: body([job(4, title="Engenheiro de Dados", homeOffice=True)], 2)})
+        raw = ats.fetch_solides(fake, "acme")
+        self.assertEqual([(j["ext_id"], j["url"]) for j in raw], [("1", "https://acme.vagas.solides.com.br/vaga/1"), ("4", "https://acme.vagas.solides.com.br/vaga/4")])
+        self.assertEqual(ats.tech_jobs(raw)[1]["remote"], "remote")
+        with self.assertRaises(ValueError):
+            ats.fetch_solides(Fake({base % 1: json.dumps({"data": {}})}), "acme")
+        with self.assertRaises(ValueError):
+            ats.fetch_solides(Fake({}), "a/b")
 
     def test_gupy_embedded_data(self):
         jobs = [{"id": 1, "title": "Desenvolvedor Java Pleno", "type": "vacancy_type_effective",

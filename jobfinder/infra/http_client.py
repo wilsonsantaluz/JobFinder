@@ -82,13 +82,13 @@ class Client:
         self.last_request = {}
         self.robots = {}
 
-    def get(self, url):
+    def get(self, url, headers=None):
         host = check_url(url)
         delay = self.interval - (time.monotonic() - self.last_request.get(host, 0))
         if delay > 0:
             time.sleep(delay)
         self.last_request[host] = time.monotonic()
-        req = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})
+        req = Request(url, headers={**(headers or {}), "User-Agent": USER_AGENT, "Accept": "*/*"})
         try:
             return self._fetch(req)
         except IncompleteRead as exc:
@@ -106,8 +106,8 @@ class Client:
                 raise ValueError("Resposta excede limite de tamanho")
             return raw.decode("utf-8", errors="replace"), response.url
 
-    def json(self, url):
-        raw, _ = self.get(url)
+    def json(self, url, headers=None):
+        raw, _ = self.get(url, headers)
         return json.loads(raw)
 
     def can_fetch(self, url):
@@ -141,12 +141,12 @@ class DiscoveryClient(Client):
         super().__init__(interval)
         self.opener = build_opener(NoRedirect())
 
-    def get(self, url):
+    def get(self, url, headers=None):
         host = safe_url(url)
         for _ in range(5):
             assert_public_dns(safe_url(url))
             try:
-                return super().get(url)
+                return super().get(url, headers)
             except HTTPError as exc:
                 if exc.code not in (301, 302, 303, 307, 308) or not exc.headers.get("Location"):
                     raise

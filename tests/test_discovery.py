@@ -70,6 +70,10 @@ class Tests(unittest.TestCase):
 
  def test_board_detection(self):
     self.assertEqual(adapter_for("https://job-boards.greenhouse.io/acme/jobs/123"),("greenhouse","acme"))
+    self.assertEqual(adapter_for("https://integra.inhire.app/conveste/vagas"),("inhire","integra"))
+    self.assertEqual(adapter_for("https://solides.vagas.solides.com.br/vaga/955195"),("solides","solides"))
+    self.assertEqual(adapter_for("https://vagas.solides.com.br/vagas/todas"),("native",None))   # portal geral, não é uma empresa
+    self.assertEqual(adapter_for("https://api.inhire.app/x"),("unsupported_ats",None))
 
 if __name__=="__main__":
     unittest.main()

@@ -214,6 +214,8 @@ Boards chegam por três origens: `seed` (`ats_seeds.json`), `career_page` (link 
 | Workable | `apply.workable.com/api/v1/widget/accounts/{b}` | |
 | Recruitee | `{b}.recruitee.com/api/offers/` | Só ofertas publicadas |
 | Gupy | `{b}.gupy.io/` (página pública) | Dados em `__NEXT_DATA__`; "banco de talentos" é descartado |
+| InHire | `api.inhire.app/job-posts/public/pages` (cabeçalho `x-tenant`) | O rótulo do host (`{b}.inhire.app`) é resolvido para o tenant; páginas-irmãs do grupo entram na mesma leitura |
+| Sólides | `apigw.solides.com.br/jobs/v3/home/vacancy?slug={b}` | Paginada; só vagas "em andamento" e não ocultas |
 
 Adicionar um ATS = uma função `fetch_<nome>(client, board)` que devolve vagas normalizadas, uma linha em `ADAPTERS` e testes com payload de exemplo.
 
@@ -520,6 +522,9 @@ docker compose exec catalog python -c "import sqlite3;s=sqlite3.connect('/var/li
 |---|---|
 | Sites próprios que dependem de JavaScript | Suportados pelo job noturno (`render`, Playwright + LLM como plano B); cobertura depende de a página listar vagas com links do próprio domínio |
 | Outros ATS (Teamtailor, Pinpoint, BambooHR, Workday…) | Sem API pública simples; entram sob demanda via novo adaptador |
+| SAP SuccessFactors | Não suportado: o `robots.txt` do `career5.successfactors.eu` proíbe toda coleta (`Disallow: /`) |
+| Kenoby, Pandapé | Não suportados: o domínio do Kenoby não resolve mais e o Pandapé não expõe página pública de empresa verificável |
+| InHire: duas etiquetas do mesmo tenant (ex.: `integra` e `banni`) | Se ambas virarem boards, as vagas duplicam; hoje o tenant não é a chave do board |
 | Sondagem de boards por nome de empresa | Lenta e conservadora; hoje a cobertura vem sobretudo das sementes e dos links de carreira |
 | Descrição completa da vaga | Guarda só um resumo (até 3.000 caracteres) quando a fonte entrega |
 | Verificação de e-mail e recuperação por e-mail | Não implementadas; a recuperação usa código |

@@ -232,7 +232,7 @@ def probe_company(db, client, company, clock=time.time):
     label = (company["domain"] or "").lower().split(".")[0]
     for slug in slug_candidates(company["name"], company["domain"]):
         for ats in PROBE_ORDER:
-            if ats in ("recruitee", "gupy") and not LABEL.match(slug):
+            if ats in ("recruitee", "gupy", "inhire", "solides") and not LABEL.match(slug):
                 continue
             try:
                 raw = ADAPTERS[ats](client, slug)

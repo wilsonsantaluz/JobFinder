@@ -11,7 +11,7 @@ SOCIAL = ("facebook.com", "instagram.com", "linkedin.com", "youtube.com", "twitt
           "google.com", "maps.google.com", "whatsapp.com", "wa.me", "tiktok.com", "github.com",
           "indeed.com", "glassdoor.com", "catho.com.br", "infojobs.com.br", "linktr.ee",
           "jobs.lever.co", "greenhouse.io", "ashbyhq.com", "quickin.io", "workdayjobs.com",
-          "gupy.io", "recruitee.com", "workable.com", "smartrecruiters.com")
+          "gupy.io", "recruitee.com", "workable.com", "smartrecruiters.com", "inhire.app", "vagas.solides.com.br")
 MEMBER = re.compile(r"^(?:acessar o site d[eaou]s?\s+(.+?)|visit the\s+(.+?)\s+website)"
                     r"(?:\s*\([^)]*\))?$", re.I)
 ACATE_PROFILE = "/associados/associado/"
