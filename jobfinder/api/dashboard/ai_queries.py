@@ -34,12 +34,14 @@ def render_report(db) -> dict:
 
 
 def growth_report(db, now=None) -> dict:
-    """De onde vieram as vagas e os boards das últimas 24h (explica saltos no total)."""
+    """De onde vieram as vagas e os boards das últimas 24h (explica saltos no total).
+
+    `new_postings_24h` ignora a primeira leitura de cada board (baseline), que não é vaga nova e sim carga inicial."""
     since = (time.time() if now is None else now) - DAY
     return {
         "open_by_ats": _rows(db, "SELECT ats, count(*) AS total, sum(country='BR') AS br FROM postings WHERE status='open' GROUP BY ats ORDER BY total DESC"),
         "new_postings_24h": _rows(db, "SELECT ats, count(*) AS total, sum(country='BR') AS br FROM postings "
-                                      "WHERE status='open' AND first_seen>? GROUP BY ats ORDER BY total DESC", (since,)),
+                                      "WHERE status='open' AND baseline=0 AND first_seen>? GROUP BY ats ORDER BY total DESC", (since,)),
         "new_boards_24h": _rows(db, "SELECT ats, source, count(*) AS n FROM ats_boards WHERE added_at>? GROUP BY ats, source ORDER BY n DESC", (since,)),
         "top_new_boards_24h": _rows(db, """SELECT b.ats, b.board, b.company, b.source, b.open_count AS open_total,
             (SELECT count(*) FROM postings p WHERE p.ats=b.ats AND p.board=b.board AND p.status='open' AND p.country='BR') AS open_br

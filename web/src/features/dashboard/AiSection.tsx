@@ -167,7 +167,7 @@ export function AiSection({ refreshTick }: { refreshTick: number }) {
         rows={growth.open_by_ats.map((r) => [r.ats, r.total, r.br ?? 0])}
       />
       <SimpleTable
-        title="Vagas novas nas últimas 24h (total / Brasil)"
+        title="Vagas novas nas últimas 24h, sem contar a primeira leitura de cada board (total / Brasil)"
         head={["ATS", "Total", "Brasil"]}
         rows={growth.new_postings_24h.map((r) => [r.ats, r.total, r.br ?? 0])}
       />

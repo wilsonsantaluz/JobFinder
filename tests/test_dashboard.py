@@ -55,6 +55,22 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual((body["ai"]["calls"], body["ai"]["remaining"], body["ai"]["tokens_in"]), (1, 399, 1000))
         self.assertEqual((body["render"]["rendered"], body["render"]["with_jobs"], body["render"]["by_via"][0]["via"]), (1, 1, "llm"))
 
+    def test_growth_ignores_first_read_baseline_and_ranks_new_boards(self):
+        import time
+        from jobfinder.ingestion.ats import ensure_schema
+        ensure_schema(self.db)
+        now = time.time()
+        self.db.execute("INSERT INTO ats_boards(ats,board,company,domain,source,state,added_at,next_due,open_count) VALUES('greenhouse','acme','Acme','acme.com','seed','active',?,?,2)", (now, now))
+        for ext, baseline, country in (("1", 1, "BR"), ("2", 0, "BR"), ("3", 0, "US")):
+            self.db.execute("""INSERT INTO postings(ats,board,ext_id,company,domain,title,location,country,remote,url,department,description,family,seniority,tags,
+                first_seen,last_seen,status,baseline,search,city,city_key,uf) VALUES('greenhouse','acme',?,'Acme','acme.com','Dev','','',?,'https://acme.com/'||?,'','','backend','','',?,?,'open',?,'','','','')""",
+                       (ext, "", ext, now, now, baseline))
+            self.db.execute("UPDATE postings SET country=? WHERE ext_id=?", (country, ext))
+        self.db.commit()
+        g = self.client.get("/api/v1/dashboard/ai").json()["growth"]
+        self.assertEqual([(r["ats"], r["total"], r["br"]) for r in g["new_postings_24h"]], [("greenhouse", 2, 1)])
+        self.assertEqual([(b["board"], b["open_total"], b["open_br"]) for b in g["top_new_boards_24h"]], [("acme", 2, 2)])
+
     def test_resource_endpoints_and_sqli_safety(self):
         for route in ("companies", "careers", "jobs", "boards", "queue"):
             res = self.client.get(f"/api/v1/dashboard/{route}")
