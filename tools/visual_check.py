@@ -30,11 +30,11 @@ with tempfile.TemporaryDirectory() as d:
             page=browser.new_page(viewport=viewport,color_scheme=scheme)
             errors=[]
             page.on('pageerror',lambda err: errors.append(str(err)))
-            for path,name in [('/','home'),('/empresas','companies'),(f'/vaga/{job}','detail'),('/sobre-mim','author'),('/entrar','login'),('/cadastro','register'),('/recuperar','recover'),('/sobre','about'),('/privacidade','privacy')]:
+            for path,name in [('/','home'),('/empresas','companies'),(f'/vaga/{job}','detail'),('/entrar','login'),('/cadastro','register'),('/recuperar','recover'),('/sobre','about'),('/privacidade','privacy')]:
                 result=page.goto(base+path,wait_until='networkidle')
                 assert result.status==200,(kind,path,result.status)
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),(kind,path,page.evaluate('document.documentElement.scrollWidth'))
-                if name in ['home','companies','detail','author','login','register']:
+                if name in ['home','companies','detail','login','register']:
                     page.screenshot(path=str(output / f'{kind}-{name}.png'),full_page=True)
             page.goto(base+'/')
             assert page.locator('aside.sidebar details.filters').evaluate('(el) => el.open')

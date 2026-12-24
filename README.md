@@ -148,7 +148,7 @@ taxonomy.py           Classificação determinística (tecnologia?, área, níve
 publicsite.py         Site público: busca, filtros por estado/cidade, contas, histórico, API JSON, feed Atom
 backup.py             Backup diário do banco de contas (retenção de 7)
 accounts.py           Contas, apelido, comentários, denúncias, sessões, CSRF, recuperação, histórico (users.sqlite3)
-mailer.py             Envio opcional do formulário de contato por SMTP
+mailer.py             Utilitário SMTP (sem exposição no site público)
 moderate.py           Moderação de comentários pelo operador (CLI via docker exec)
 site.css              Estilos do site público
 dashboard.py / .css   Painel interno de operação (somente leitura)
@@ -273,7 +273,7 @@ Banco **`users.sqlite3`** (somente o container `site` grava): `users`, `sessions
 
 ## Site público e API
 
-`publicsite.py` (porta `18770`). O banco de vagas é somente leitura; rotas de conta, comentários e formulário de contato aceitam POST conforme a configuração.
+`publicsite.py` (porta `18770`). O banco de vagas é somente leitura; rotas de conta e comentários aceitam POST conforme a configuração.
 
 | Rota | Descrição |
 |---|---|
@@ -324,9 +324,9 @@ docker exec jobfinder-site python moderate.py --users-db /var/lib/jobfinder/user
 docker exec jobfinder-site python moderate.py --users-db /var/lib/jobfinder/users.sqlite3 ban|unban <e-mail>
 ```
 
-### Contato, página do autor e salvaguardas de carga
+### Projeto e salvaguardas de carga
 
-`/sobre-mim` apresenta o autor e tem um formulário que envia e-mail (SMTP com STARTTLS, `mailer.py`) para o operador. Remetente e destinatário são fixos; o visitante controla só o `Reply-To` validado e o texto, sem quebras de linha em cabeçalhos. Proteções: campo isca anti-robô, Turnstile quando configurado, 3 mensagens por hora por IP e 30 por dia no total. As credenciais ficam em `/edge/smtp.json` (`{"username","password","to"}`), no volume, fora do git; sem o arquivo o formulário some e só o e-mail é exibido.
+O cabeçalho e o rodapé apontam apenas para o [repositório do JobFinder](https://github.com/wilsonsantaluz/JobFinder), sem página ou foto pessoal do autor. A URL antiga `/sobre-mim` redireciona para o repositório; o formulário público de contato e a rota de imagem foram desativados. Configurações SMTP antigas no volume não são mais utilizadas pelo site.
 
 Para proteger a máquina hospedeira com o site público: limite de 120 requisições por minuto por IP; no máximo 48 conexões simultâneas (excedente recebe 503 imediato) e 15 s de timeout por socket; corpo de requisição limitado (8 KB no app, 16 KB no Caddy); páginas anônimas em cache de 30 s; container com 256 MB, 1 CPU, 256 processos, disco raiz somente leitura, sem capabilities e logs rotacionados (3 × 10 MB). `robots.txt` e `sitemap.xml` orientam buscadores e bloqueiam `/ir/`, `/api/` e as páginas de conta.
 
@@ -334,7 +334,7 @@ Para proteger a máquina hospedeira com o site público: limite de 120 requisiç
 
 O widget aparece apenas em `/cadastro`, com uma exceção de CSP restrita a essa página (o resto do site continua sem JavaScript); o token é validado no servidor em `challenges.cloudflare.com/turnstile/v0/siteverify`, e falha de rede reprova (fail-closed). As chaves ficam em `/edge/turnstile.json` (`{"sitekey": "...", "secret": "..."}`) no volume `jobfinder-edge`, fora do git; sem o arquivo o Turnstile fica desligado. Para trocar as chaves: grave o arquivo e `docker restart jobfinder-site`.
 
-Limitações assumidas: **o e-mail da conta não é verificado** e não há recuperação por e-mail (o SMTP opcional atende apenas ao formulário de contato). Quem perder o código de recuperação perde a conta. Dados em `users.sqlite3`, **separado** do banco de vagas, gravado apenas pelo container `site`.
+Limitações assumidas: **o e-mail da conta não é verificado** e não há recuperação por e-mail. Quem perder o código de recuperação perde a conta. Dados em `users.sqlite3`, **separado** do banco de vagas, gravado apenas pelo container `site`.
 
 Proteções gerais: limite de **120 req/min por IP** (usa `CF-Connecting-IP` com `--trust-proxy`), resposta `429` com `Retry-After`, cache em memória de 30 s, consultas parametrizadas (nenhuma entrada vira SQL), `LIKE` com escape de `%` e `_`.
 

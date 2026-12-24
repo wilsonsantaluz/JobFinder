@@ -18,7 +18,7 @@ A interface pública combina uma busca orientada a resultados com uma identidade
 | Header, navegação, rodapé, skip link | `publicsite.shell` |
 | Busca, filtros e ordenação | `publicsite.form` |
 | Cards de vagas, empresas, estados vazios | `publicsite.card`, `page_companies`, `site.css` |
-| Detalhes, histórico, comentários, perfil profissional, formulários | Funções `page_*` em `publicsite.py` |
+| Detalhes, histórico, comentários, formulários | Funções `page_*` em `publicsite.py` |
 
 A busca usa um único formulário GET. Controles externos na sidebar de filtros e na ordenação pertencem ao formulário via atributo HTML `form="job-search"`. Isso mantém filtros combinados, paginação, URLs compartilháveis, API e feed existentes. Estado/cidade mantém a seleção em duas etapas: aplicar o estado para listar suas cidades.
 
@@ -26,7 +26,7 @@ A barra de pesquisa permanece visível e a visão geral (apresentação, métric
 
 ## Segurança, dados e deploy
 
-A refatoração visual não altera SQL, coletores, persistência, Turnstile, política CSP ou contratos JSON/Atom. Os formulários de autenticação aceitam senhas com pelo menos 6 caracteres, preservam CSRF e rejeitam origens externas; atrás do proxy, a origem esperada é a URL pública configurada. Respostas de autenticação não são armazenadas pelo navegador/CDN. CSS e SVG são servidos pelo mesmo domínio com versionamento de cache. Não há migração de dados nem fontes externas. A imagem de perfil existente é mantida.
+A refatoração visual não altera SQL, coletores, persistência, Turnstile, política CSP ou contratos JSON/Atom. Os formulários de autenticação aceitam senhas com pelo menos 6 caracteres, preservam CSRF e rejeitam origens externas; atrás do proxy, a origem esperada é a URL pública configurada. Respostas de autenticação não são armazenadas pelo navegador/CDN. CSS e SVG são servidos pelo mesmo domínio com versionamento de cache. Não há migração de dados nem fontes externas. A página pessoal e a foto do autor foram retiradas; o único link institucional externo é o repositório do projeto no GitHub.
 
 ## Validação
 

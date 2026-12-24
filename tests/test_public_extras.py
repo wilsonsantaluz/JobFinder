@@ -24,69 +24,57 @@ def start(tmp, **kw):
 class ExtrasTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.sent = []
-        self.ok = True
-        def sender(cfg, msg):
-            self.sent.append(msg)
-            return self.ok
-        self.server, self.base = start(self.tmp.name, mail=MAIL, sender=sender)
+        self.server, self.base = start(self.tmp.name)
+
     def tearDown(self):
         self.server.shutdown(); self.server.server_close(); self.tmp.cleanup()
 
-    def contact(self, b=None, **over):
-        b = b or Browser(self.base)
-        form = {"csrf": b.csrf("/sobre-mim"), "name": "Maria", "email": "maria@example.com", "message": "Olá, gostei muito do projeto!", "website": "", **over}
-        return b.request("POST", "/contato", form)
-
-    def test_about_page_photo_and_contact_email(self):
+    def test_navigation_links_only_to_project(self):
         b = Browser(self.base)
-        st, r, page = b.request("GET", "/sobre-mim")
+        for path in ("/", "/empresas", "/sobre", "/privacidade", "/entrar", "/cadastro"):
+            st, _, page = b.request("GET", path)
+            self.assertEqual(st, 200)
+            self.assertIn('href="' + jfsite.PROJECT_URL + '"', page)
+            self.assertNotIn('href="/sobre-mim"', page)
+            self.assertNotIn("Sobre o autor", page)
+            self.assertNotIn("Quem faz", page)
+            self.assertNotIn('src="/wilson.jpg"', page)
+            self.assertNotIn("mailto:", page)
+            self.assertNotIn('href="https://wrluz.com/"', page)
+            self.assertNotIn('href="https://github.com/wilsonsantaluz"', page)
+
+    def test_old_author_url_redirects_to_project(self):
+        st, r, body = Browser(self.base).request("GET", "/sobre-mim")
+        self.assertEqual(st, 301)
+        self.assertEqual(r.getheader("Location"), jfsite.PROJECT_URL)
+        self.assertEqual(r.getheader("Cache-Control"), "no-store")
+        self.assertEqual(body, "")
+
+    def test_photo_endpoint_removed(self):
+        st, r, body = Browser(self.base).request("GET", "/wilson.jpg")
+        self.assertEqual(st, 410)
+        self.assertEqual(r.getheader("Cache-Control"), "no-store")
+        self.assertEqual(r.getheader("Cloudflare-CDN-Cache-Control"), "no-store")
+        self.assertNotEqual(r.getheader("Content-Type"), "image/jpeg")
+        self.assertFalse((Path(jfsite.__file__).with_name("assets") / "wilson.jpg").exists())
+
+    def test_removed_contact_endpoint(self):
+        b = Browser(self.base)
+        form = {"csrf": b.csrf("/entrar"), "name": "Maria", "email": "m@example.com", "message": "mensagem"}
+        self.assertEqual(b.request("POST", "/contato", form)[0], 405)
+        self.assertEqual(b.request("GET", "/contato")[0], 404)
+        _, _, privacy = b.request("GET", "/privacidade")
+        self.assertIn("Minha conta", privacy)
+        self.assertNotIn('action="/contato"', privacy)
+
+    def test_css_is_versioned_and_security_headers(self):
+        b = Browser(self.base)
+        st, r, page = b.request("GET", "/")
         self.assertEqual(st, 200)
-        self.assertIn("wilsonluzdev@gmail.com", page)
-        self.assertIn('src="/wilson.jpg"', page)
         self.assertIn("img-src 'self'", r.getheader("Content-Security-Policy"))
-        st, r, _ = b.request("GET", "/wilson.jpg")
-        self.assertEqual((st, r.getheader("Content-Type")), (200, "image/jpeg"))
-        self.assertIn("max-age", r.getheader("Cache-Control"))
-        self.assertIn("Sobre o autor", b.request("GET", "/")[2])
-        self.assertIn("wilsonluzdev@gmail.com", b.request("GET", "/privacidade")[2])
-
-    def test_contact_sends_mail_with_fixed_headers(self):
-        st, _, body = self.contact(name="Maria\r\nBcc: alvo@x.com", email="maria@example.com")
-        self.assertEqual(st, 200)
-        self.assertIn("Mensagem enviada", body)
-        msg = self.sent[0]
-        self.assertEqual((msg["To"], msg["From"], msg["Reply-To"]), ("dono@example.com", "robo@example.com", "maria@example.com"))
-        self.assertIsNone(msg["Bcc"])
-        self.assertNotIn("\n", msg["Subject"])
-        self.assertIn("Olá, gostei", msg.get_content())
-
-    def test_contact_validation_honeypot_failure_and_limits(self):
-        for over in ({"email": "sem-arroba"}, {"message": "curta"}, {"name": "x"}):
-            self.assertEqual(self.contact(**over)[0], 400)
-        self.assertEqual(self.sent, [])
-        st, _, body = self.contact(website="http://spam")               # robô: finge sucesso e não envia
-        self.assertEqual((st, "enviada" in body, self.sent), (200, True, []))
-        self.ok = False
-        st, _, body = self.contact()
-        self.assertEqual(st, 502)
-        self.assertIn("wilsonluzdev@gmail.com", body)
-        self.ok = True
-        self.sent.clear()
-        # a tentativa que falhou também conta no limite (3 por hora por IP): protege o SMTP de martelada
-        self.assertEqual([self.contact()[0] for _ in range(3)], [200, 200, 429])
-        self.assertEqual(len(self.sent), 2)
-        self.assertEqual(Browser(self.base).request("POST", "/contato", {"name": "a"})[0], 403)   # sem CSRF
-
-    def test_css_is_versioned_and_email_not_obfuscated(self):
-        b = Browser(self.base)
-        page = b.request("GET", "/sobre-mim")[2]
         self.assertIn(f'/site.css?v={jfsite.CSS_VERSION}"', page)
         self.assertEqual(b.request("GET", f"/site.css?v={jfsite.CSS_VERSION}")[0], 200)
-        self.assertIn("<!--email_off-->", page)                    # Cloudflare não deve trocar o e-mail por "[email protected]"
-        self.assertIn("<!--email_off-->", b.request("GET", "/privacidade")[2])
-        st, _, body = Browser(self.base).request("GET", "/cadastro")
-        self.assertEqual(st, 200)
+        self.assertEqual(b.request("GET", "/cadastro")[0], 200)
 
     def test_robots_and_sitemap(self):
         b = Browser(self.base)
@@ -95,23 +83,9 @@ class ExtrasTests(unittest.TestCase):
         self.assertIn("Sitemap: https://jobfinder.wrluz.com/sitemap.xml", robots)
         xml = b.request("GET", "/sitemap.xml")[2]
         self.assertIn("<loc>https://jobfinder.wrluz.com/vaga/", xml)
-        self.assertIn("/sobre-mim", xml)
+        self.assertNotIn("/sobre-mim", xml)
+        self.assertNotIn("/wilson.jpg", xml)
         self.assertNotIn("/conta", xml)
-
-
-class ContactDisabledTests(unittest.TestCase):
-    def test_no_smtp_means_no_form(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            server, base = start(tmp)
-            try:
-                b = Browser(base)
-                page = b.request("GET", "/sobre-mim")[2]
-                self.assertNotIn('action="/contato"', page)
-                self.assertIn("wilsonluzdev@gmail.com", page)
-                form = {"csrf": b.csrf("/entrar"), "name": "Maria", "email": "m@example.com", "message": "mensagem longa o bastante"}
-                self.assertEqual(b.request("POST", "/contato", form)[0], 503)
-            finally:
-                server.shutdown(); server.server_close()
 
 
 class MailerTests(unittest.TestCase):

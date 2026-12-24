@@ -75,7 +75,7 @@ class PublicUiTests(unittest.TestCase):
         self.assertLess(body.index('class="sidebar"'), body.index('class="filters"'))
 
     def test_public_pages_and_safe_filter_chips(self):
-        for path in ("/", "/empresas", "/sobre-mim", "/sobre", "/privacidade"):
+        for path in ("/", "/empresas", "/sobre", "/privacidade"):
             _, body = self.get(path)
             self.assertIn('id="conteudo"', body)
             self.assertIn('href="#conteudo"', body)

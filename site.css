@@ -198,17 +198,6 @@ summary{cursor:pointer;color:var(--text);font-weight:650}
 .comment header span{color:var(--muted)}
 .comment p{white-space:pre-wrap;overflow-wrap:anywhere;margin:9px 0 0}
 .small{font-size:13px}
-.about{max-width:960px;padding:0;overflow:hidden}
-.about .who{display:flex;align-items:center;gap:28px;padding:clamp(20px,4vw,45px);background:linear-gradient(145deg,var(--hero-a),var(--hero-b));border-bottom:1px solid var(--line)}
-.about .who h1{margin:3px 0 8px;font-size:clamp(29px,4vw,42px)}
-.avatar{border-radius:22px;object-fit:cover;width:150px;height:150px;flex:none;border:4px solid var(--card);box-shadow:var(--shadow)}
-.author-kicker{font-size:13px;font-weight:700;color:var(--brand);margin:0}
-.author-role{color:var(--muted);font-size:15px;margin:0 0 14px}
-.author-links{display:flex;flex-wrap:wrap;gap:8px}.author-links .cta{margin:0}
-.author-story,.contact{padding:clamp(18px,3vw,34px);border-bottom:1px solid var(--line)}
-.author-story h2,.contact h2{margin-top:0}
-.contact{border:0}.contact .form{max-width:620px}
-.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
 /* Responsive search and filter layout. */
 @media(max-width:950px){
   .top-inner{flex-wrap:wrap;gap:12px;justify-content:space-between}
@@ -234,7 +223,6 @@ summary{cursor:pointer;color:var(--text);font-weight:650}
   .results-heading{align-items:flex-start}.results-heading h2{font-size:22px}.sort{font-size:12px}
   .job{gap:11px;padding:14px}.company-mark{height:41px;width:41px;font-size:15px}.job .main{flex-basis:calc(100% - 52px)}.job h2{font-size:16px}.side{gap:7px;justify-content:flex-start}.side .job-link{margin-left:auto}
   footer{flex-direction:column;gap:16px}.meta{grid-template-columns:1fr;gap:3px}.meta dd{margin-bottom:10px}
-  .about .who{gap:13px;align-items:flex-start;flex-direction:column}.avatar{width:100px;height:100px;border-radius:16px}
   .detail-heading{gap:11px}.detail-heading .company-mark{width:44px;height:44px;font-size:16px}
 }
 @media(max-width:360px){.filter-fields{grid-template-columns:1fr}.auth{gap:6px}.hero-search .bar>.icon{display:none}.sort select{max-width:150px}.job .side{flex-direction:column;align-items:flex-start}.side .job-link{margin-left:0}}

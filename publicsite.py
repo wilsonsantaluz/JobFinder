@@ -20,8 +20,6 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 import urllib.error
 
 import accounts as acc
-import mailer
-from mailer import one_line
 import taxonomy
 from ats import VISIBLE_WINDOW
 from site_ui import icon, company_mark, metric
@@ -31,9 +29,8 @@ SORTS = {"recentes": "ORDER BY recency DESC, p.id DESC", "empresa": "ORDER BY p.
 PERIODS = {"1": 86400, "7": 7 * 86400, "30": 30 * 86400}
 CSS = Path(__file__).with_name("site.css")
 PUBLIC_URL = "https://jobfinder.wrluz.com"
-PHOTO = Path(__file__).with_name("assets") / "wilson.jpg"
 BRAND = Path(__file__).with_name("assets") / "brand.svg"
-OWNER_EMAIL = "wilsonluzdev@gmail.com"
+PROJECT_URL = "https://github.com/wilsonsantaluz/JobFinder"
 MAX_CONCURRENT = 48          # conexões simultâneas; o excedente recebe 503 imediato em vez de enfileirar threads
 IDLE_TIMEOUT = 15            # segundos por socket (barra conexões lentas)
 COOKIE = "jf_session"
@@ -72,7 +69,6 @@ def css_version():
         return "0"
 
 CSS_VERSION = css_version()          # muda a URL do CSS a cada alteração: navegadores e Cloudflare não servem versão velha
-EMAIL_LINK = f'<!--email_off--><a href="mailto:{OWNER_EMAIL}">{OWNER_EMAIL}</a><!--/email_off-->'   # sem ofuscação do Cloudflare (nosso CSP bloqueia o script que a desfaz)
 
 def esc(value):
     return html.escape(str(value if value is not None else ""), quote=True)
@@ -110,8 +106,8 @@ def safe_next(value):
 
 class Ctx:
     """Contexto de uma requisição: quem está logado e tokens CSRF."""
-    def __init__(self, accounts=None, token="", user=None, sitekey="", mail=False):
-        self.accounts, self.token, self.user, self.sitekey, self.mail = accounts, token, user, sitekey, mail
+    def __init__(self, accounts=None, token="", user=None, sitekey=""):
+        self.accounts, self.token, self.user, self.sitekey = accounts, token, user, sitekey
     @property
     def on(self):
         return self.accounts is not None
@@ -199,6 +195,7 @@ def shell(title, body, ctx=None, desc="Vagas de tecnologia verificadas direto na
         auth = '<a href="/entrar">Entrar</a><a class="btn-small" href="/cadastro">Criar conta</a>'
     else:
         auth = ""
+    project = f'<a href="{PROJECT_URL}" rel="noopener noreferrer">GitHub</a>'
     brand = '<img class="logo" src="/brand.svg?v=' + CSS_VERSION + '" width="38" height="38" alt="">'
     return ('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{esc(title)}</title><meta name="description" content="{esc(desc)}"><meta name="robots" content="index,follow">'
@@ -206,13 +203,12 @@ def shell(title, body, ctx=None, desc="Vagas de tecnologia verificadas direto na
             '<link rel="alternate" type="application/atom+xml" href="/feed.xml" title="Novas vagas"></head><body>'
             '<a class="skip" href="#conteudo">Pular para o conteúdo</a><header class="top"><div class="top-inner">'
             f'<a class="brand" href="/">{brand}<span>JobFinder<span class="brand-dot">.</span></span></a>'
-            '<nav class="primary-nav" aria-label="Navegação principal"><a href="/">Vagas</a><a href="/empresas">Empresas</a><a href="/sobre">Como funciona</a><a href="/sobre-mim">Sobre o autor</a></nav>'
+            '<nav class="primary-nav" aria-label="Navegação principal"><a href="/">Vagas</a><a href="/empresas">Empresas</a><a href="/sobre">Como funciona</a>' + project + '</nav>'
             f'<div class="auth">{auth}</div></div></header>'
             f'<main id="conteudo">{body}</main>'
             '<footer><div class="foot-brand"><a class="brand" href="/">' + brand + '<span>JobFinder<span class="brand-dot">.</span></span></a>'
             '<p>Vagas de tecnologia, direto da fonte. Confirme sempre a oportunidade no canal oficial.</p></div>'
-            '<nav aria-label="Rodapé"><a href="/privacidade">Privacidade e termos</a><a href="/sobre-mim">Quem faz</a>'
-            '<a href="https://github.com/wilsonsantaluz/JobFinder" rel="noopener noreferrer">GitHub</a></nav></footer></body></html>')
+            '<nav aria-label="Rodapé"><a href="/privacidade">Privacidade e termos</a>' + project + '</nav></footer></body></html>')
 
 def qs(f, **over):
     data = {**f, **over}
@@ -425,7 +421,7 @@ Você se candidata sempre no site da empresa; o JobFinder <strong>não sabe</str
 Respeitamos robots.txt e limites de acesso de cada site.</p>
 <p><a href="/feed.xml">Feed de novas vagas (Atom)</a> · <a href="/api/vagas">API JSON</a></p>"""
 
-PRIVACY = """<h1>Privacidade e termos</h1>
+PRIVACY = f"""<h1>Privacidade e termos</h1>
 <p><strong>Navegar e buscar não exige conta nem cookies.</strong> Criar conta é opcional e serve apenas para guardar seu histórico de vagas.</p>
 <h2>Dados que guardamos (somente se você criar conta)</h2>
 <ul><li><strong>E-mail</strong>, usado só para identificar a conta (não enviamos e-mails).</li>
@@ -435,8 +431,8 @@ PRIVACY = """<h1>Privacidade e termos</h1>
 <li><strong>Apelido público e comentários</strong>: o apelido e o texto dos comentários que você publica são públicos. Seu e-mail nunca é exibido. Ao excluir a conta, seus comentários são apagados.</li>
 <li><strong>Verificação anti-robô</strong>: no cadastro usamos o Cloudflare Turnstile, que processa dados técnicos do seu navegador para distinguir pessoas de robôs.</li>
 <li><strong>Cookie de sessão</strong> estritamente necessário para manter você logado (30 dias). Não usamos cookies de publicidade ou análise.</li></ul>
-<h2>Contato do operador</h2>
-<p>Dúvidas, pedidos de remoção de comentário ou de dados: <!--email_off--><a href="mailto:wilsonluzdev@gmail.com">wilsonluzdev@gmail.com</a><!--/email_off-->. Mensagens enviadas pelo formulário de contato chegam por e-mail ao operador; o site não guarda o conteúdo delas.</p>
+<h2>Projeto e suporte</h2>
+<p>Para sugestões, problemas técnicos ou dúvidas gerais, consulte o <a href="{PROJECT_URL}" rel="noopener noreferrer">repositório do JobFinder no GitHub</a>. Use as opções de denúncia de comentários e de gestão dos dados da conta disponíveis no site. Não publique dados pessoais, senhas ou códigos de recuperação em discussões públicas.</p>
 <h2>Seus direitos (LGPD)</h2>
 <ul><li><strong>Acesso e portabilidade:</strong> em "Minha conta" você baixa todos os seus dados em JSON.</li>
 <li><strong>Exclusão:</strong> em "Minha conta" você apaga a conta e todo o histórico imediatamente e de forma definitiva.</li>
@@ -446,33 +442,6 @@ PRIVACY = """<h1>Privacidade e termos</h1>
 <li>As vagas pertencem às empresas que as publicaram; o JobFinder apenas indica o link oficial.</li>
 <li><strong>Comentários:</strong> sem links, e-mails ou telefones, sem ofensas, assédio ou dados de terceiros. Comentários denunciados por várias pessoas são ocultados automaticamente e podem ser removidos, e contas abusivas podem ser bloqueadas.</li>
 <li>O e-mail não é verificado. Guarde seu código de recuperação: sem ele, não há como recuperar a senha.</li></ul>"""
-
-def page_about_me(ctx, error="", ok=False, values=None, can_mail=False):
-    v = values or {}
-    if can_mail and ctx.on:
-        form_html = (post_form("/contato", ctx.csrf,
-                               field("name", "Seu nome", "text", v.get("name", ""), 'required minlength="2" maxlength="80" autocomplete="name"') +
-                               field("email", "Seu e-mail (para eu responder)", "email", v.get("email", ""), 'required maxlength="254" autocomplete="email"') +
-                               f'<label>Mensagem<textarea name="message" required minlength="10" maxlength="2000" rows="6">{esc(v.get("message", ""))}</textarea></label>'
-                               '<div class="hp" aria-hidden="true"><label>Não preencha<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>'
-                               + turnstile_widget(ctx) + '<button>Enviar mensagem</button>', "form"))
-    else:
-        form_html = ""
-    status = msg("Mensagem enviada! Responderei por e-mail assim que possível.", "ok") if ok else msg(error)
-    body = ('<article class="prose about"><div class="who"><img src="/wilson.jpg" width="160" height="160" alt="Foto de Wilson Santa Luz" class="avatar">'
-            '<div><p class="author-kicker">Criador do JobFinder</p><h1>Wilson Santa Luz</h1><p class="author-role">Senior Software Engineer · Full Stack · Arquitetura de Software</p>'
-            '<div class="author-links"><a class="cta" href="https://wrluz.com/" rel="noopener noreferrer">Portfólio profissional</a>'
-            '<a class="secondary-link" href="https://github.com/wilsonsantaluz" rel="noopener noreferrer">GitHub</a></div></div></div>'
-            '<section class="author-story"><h2>Engenharia de ponta a ponta</h2><p>Atuo no desenvolvimento e na modernização de sistemas, da arquitetura e dos dados à experiência do usuário. '
-            'O JobFinder nasceu de uma necessidade real: tornar a descoberta de vagas de tecnologia mais simples e transparente, acompanhando diretamente os canais oficiais das empresas.</p>'
-            '<div class="skills">' + "".join(f'<span class="chip">{skill}</span>' for skill in ("Python", "C# / .NET", "Java", "React", "Data Engineering", "Cloud", "CI/CD")) + '</div></section>'
-            '<section class="author-story"><h2>Um projeto em evolução</h2><p>O JobFinder é independente e gratuito. Sugestões, correções e novas empresas são bem-vindas. '
-            'Se quiser conversar sobre projetos, oportunidades ou contribuir com o código, entre em contato.</p>'
-            f'<p><strong>Contato:</strong> {EMAIL_LINK}</p><p><a href="https://github.com/wilsonsantaluz/JobFinder" rel="noopener noreferrer">Código-fonte do JobFinder {icon("external")}</a></p></section>'
-            f'{"<section class=contact><h2>Enviar uma mensagem</h2>" + status + form_html + "</section>" if form_html else ""}</article>')
-    extra = {"_csp": TURNSTILE_CSP} if (ctx.sitekey and form_html) else {}
-    return (400 if error else 200, "text/html; charset=utf-8",
-            shell("Sobre o autor — JobFinder", body, ctx, desc="Quem faz o JobFinder, uma busca gratuita e independente de vagas de tecnologia."), extra)
 
 def page_static(title, content, ctx):
     return 200, "text/html; charset=utf-8", shell(title, '<article class="prose">' + content + "</article>", ctx)
@@ -621,7 +590,7 @@ def robots():
             "Disallow: /api/\nDisallow: /comentario/\nSitemap: " + PUBLIC_URL + "/sitemap.xml\n")
 
 def sitemap(db, now):
-    urls = [(PUBLIC_URL + p, None) for p in ("/", "/empresas", "/sobre", "/sobre-mim", "/privacidade")]
+    urls = [(PUBLIC_URL + p, None) for p in ("/", "/empresas", "/sobre", "/privacidade")]
     for r in db.execute("SELECT id,last_seen FROM postings WHERE status='open' AND last_seen>=? ORDER BY last_seen DESC LIMIT 20000", (now - VISIBLE_WINDOW,)):
         urls.append((f"{PUBLIC_URL}/vaga/{r['id']}", r["last_seen"]))
     items = "".join(f"<url><loc>{esc(u)}</loc>" + (f"<lastmod>{datetime.fromtimestamp(m, timezone.utc).strftime('%Y-%m-%d')}</lastmod>" if m else "") + "</url>" for u, m in urls)
@@ -633,7 +602,7 @@ def route_get(db, path, query, now, ctx):
     if path == "/sitemap.xml":
         return sitemap(db, now)
     if path == "/sobre-mim":
-        return page_about_me(ctx, can_mail=ctx.mail)
+        return redirect(PROJECT_URL, 301)   # link antigo, sem página ou dados pessoais
     if path == "/":
         return page_home(db, query, now, ctx)
     if path.startswith("/vaga/"):
@@ -684,10 +653,8 @@ def route_get(db, path, query, now, ctx):
             return resp(200, "application/json; charset=utf-8", data, {"Content-Disposition": 'attachment; filename="meus-dados-jobfinder.json"'})
     return 404, "text/plain; charset=utf-8", "Not found"
 
-def handler(db_path, trust_proxy=False, per_minute=120, users_db=None, secure_cookies=True, register_per_hour=10, turnstile=None, verify=None, mail=None, sender=None):
+def handler(db_path, trust_proxy=False, per_minute=120, users_db=None, secure_cookies=True, register_per_hour=10, turnstile=None, verify=None):
     verify = verify or turnstile_verify
-    sender = sender or mailer.send
-    contact_ip, contact_all = acc.SlidingLimiter(3, 3600), acc.SlidingLimiter(30, 86400)
     limiter, cache = Limiter(per_minute), Cache()
     accounts = acc.Accounts(users_db, register_per_hour=register_per_hour) if users_db else None
 
@@ -733,7 +700,7 @@ def handler(db_path, trust_proxy=False, per_minute=120, users_db=None, secure_co
         def context(self):
             token = self.token()
             user = accounts.user_for(token) if accounts and token else None
-            return Ctx(accounts, token if user else "", user, turnstile["sitekey"] if turnstile else "", bool(mail)), bool(token)
+            return Ctx(accounts, token if user else "", user, turnstile["sitekey"] if turnstile else ""), bool(token)
 
         def cookie(self, token, clear=False):
             base = f"{COOKIE}={'' if clear else token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={0 if clear else acc.SESSION_DAYS * 86400}"
@@ -763,8 +730,8 @@ def handler(db_path, trust_proxy=False, per_minute=120, users_db=None, secure_co
                 return self.send(200, "text/css; charset=utf-8", CSS.read_bytes(), head, {"Cache-Control": "public, max-age=3600"})
             if p.path == "/brand.svg":
                 return self.send(200, "image/svg+xml", BRAND.read_bytes(), head, {"Cache-Control": "public, max-age=3600"})
-            if p.path == "/wilson.jpg" and PHOTO.exists():
-                return self.send(200, "image/jpeg", PHOTO.read_bytes(), head, {"Cache-Control": "public, max-age=86400"})
+            if p.path == "/wilson.jpg":
+                return self.reply(resp(410, "text/plain; charset=utf-8", "Imagem removida."), head, private=True)
             if not limiter.allow(self.client_ip()):
                 return self.send(429, "text/plain; charset=utf-8", "Muitas requisições. Tente novamente em instantes.", head, {"Retry-After": "30"})
             ctx, has_cookie = self.context()
@@ -840,7 +807,7 @@ def handler(db_path, trust_proxy=False, per_minute=120, users_db=None, secure_co
         def do_POST(self):
             form = self.read_form()                      # sempre esvazia o corpo (evita reset da conexão)
             p = urlsplit(self.path)
-            if accounts is None or p.path not in ("/cadastro", "/entrar", "/recuperar", "/sair", "/conta/excluir", "/conta/apelido", "/contato") and not (
+            if accounts is None or p.path not in ("/cadastro", "/entrar", "/recuperar", "/sair", "/conta/excluir", "/conta/apelido") and not (
                     p.path.startswith("/vaga/") and p.path.endswith(("/candidatura", "/comentar"))
                     or p.path.startswith("/comentario/") and p.path.endswith(("/excluir", "/denunciar"))):
                 return self.send(405, "text/plain; charset=utf-8", "Método não permitido", extra={"Allow": "GET, HEAD"})
@@ -863,30 +830,6 @@ def handler(db_path, trust_proxy=False, per_minute=120, users_db=None, secure_co
             email = (form.get("email") or "").strip().lower()[:254]
             nxt = safe_next(form.get("next"))
             nick = " ".join((form.get("nickname") or "").split())[:40]
-            if path == "/contato":
-                vals = {"name": one_line(form.get("name"), 80), "email": email, "message": (form.get("message") or "").strip()[:2000]}
-                def about(error="", ok=False, status=None):
-                    st, ct, body, hd = page_about_me(ctx, error, ok, None if ok else vals, True)
-                    return resp(status or st, ct, body, hd)
-                if form.get("website"):                                   # isca anti-robô (campo oculto)
-                    return about(ok=True)
-                if not mail:
-                    return about("O formulário está indisponível. Escreva para " + OWNER_EMAIL + ".", status=503)
-                if not (contact_ip.check(ip) and contact_all.check("all")):
-                    return about("Muitas mensagens em pouco tempo. Tente mais tarde ou escreva para " + OWNER_EMAIL + ".", status=429)
-                if turnstile and not verify(turnstile["secret"], form.get("cf-turnstile-response", ""), ip):
-                    return about("Não conseguimos confirmar que você é uma pessoa. Tente de novo.", status=400)
-                try:
-                    vals["email"] = acc.normalize_email(email)
-                except acc.AccountError:
-                    return about("Informe um e-mail válido para eu poder responder.", status=400)
-                if len(vals["name"]) < 2 or len(vals["message"]) < 10:
-                    return about("Preencha seu nome e uma mensagem com pelo menos 10 caracteres.", status=400)
-                contact_ip.hit(ip)
-                contact_all.hit("all")
-                if not sender(mail, mailer.build(mail, vals["name"], vals["email"], vals["message"], ip)):
-                    return about("Não consegui enviar agora. Escreva diretamente para " + OWNER_EMAIL + ".", status=502)
-                return about(ok=True)
             if path == "/cadastro":
                 if not accounts.register_ip.allow(ip):
                     return (429, *page_register(ctx, "Muitos cadastros deste endereço. Tente mais tarde.", email, nxt, nick)[1:])
@@ -1007,14 +950,13 @@ def main():
     p.add_argument("--trust-proxy", action="store_true", help="usar CF-Connecting-IP para limites por IP")
     p.add_argument("--insecure-cookies", action="store_true", help="cookie sem Secure (apenas desenvolvimento em http)")
     p.add_argument("--turnstile-file", default="", help="JSON {sitekey, secret} do Cloudflare Turnstile; ausente = desligado")
-    p.add_argument("--smtp-file", default="", help="JSON com credenciais SMTP do formulário de contato; ausente = formulário desligado")
+    p.add_argument("--smtp-file", default="", help=argparse.SUPPRESS)  # compatibilidade: formulário público removido
     p.add_argument("--public-url", default=PUBLIC_URL)
     p.add_argument("--rate", type=int, default=120, help="requisições por minuto por IP")
     a = p.parse_args()
     PUBLIC_URL = a.public_url.rstrip("/")
     server = BoundedServer((a.host, a.port), handler(a.db, a.trust_proxy, a.rate, a.users_db or None, not a.insecure_cookies,
-                                                      turnstile=load_turnstile(a.turnstile_file) if a.turnstile_file else None,
-                                                      mail=mailer.load_smtp(a.smtp_file) if a.smtp_file else None))
+                                                      turnstile=load_turnstile(a.turnstile_file) if a.turnstile_file else None))
     print(f"JobFinder site: http://{a.host}:{a.port} (contas {'ligadas' if a.users_db else 'desligadas'})", flush=True)
     try:
         server.serve_forever()
