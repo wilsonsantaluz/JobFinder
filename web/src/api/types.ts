@@ -65,7 +65,7 @@ export interface FacetsResponse {
   familia: Record<string, number>;
   nivel: Record<string, number>;
   modo: Record<string, number>;
-  pais: { br: number; global: number };
+  pais: { br: number; global: number; exterior: number };
   uf: Record<string, number>;
   cidades: CityFacet[];
   total: number;

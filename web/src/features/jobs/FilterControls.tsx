@@ -111,6 +111,7 @@ export function FilterControls({ values, facets, onChange, onReset }: Props) {
           <MenuItem value="">Qualquer lugar</MenuItem>
           <MenuItem value="br">Brasil ({facets?.pais.br ?? 0})</MenuItem>
           <MenuItem value="br_global">Brasil + remoto sem país</MenuItem>
+          <MenuItem value="exterior">Exterior ({facets?.pais.exterior ?? 0})</MenuItem>
           <MenuItem value="global">Remoto sem país ({facets?.pais.global ?? 0})</MenuItem>
         </Select>
       </FormControl>

@@ -45,6 +45,11 @@ def filters_from(
     }
 
 
+# Exterior = tudo que não é Brasil, menos o balde ambíguo "remoto sem país" (que pode ser Brasil ou não).
+# A detecção de país só reconhece o Brasil com segurança; vagas de fora costumam ter país vazio (ex.: "Berlin, Germany").
+EXTERIOR = "{t}country!='BR' AND NOT ({t}remote='remote' AND {t}country='')"
+
+
 def where(f: dict[str, str], now: float) -> tuple[str, list]:
     clauses = ["p.status='open'", "p.last_seen>=?"]
     params: list = [now - VISIBLE_WINDOW]
@@ -62,6 +67,8 @@ def where(f: dict[str, str], now: float) -> tuple[str, list]:
             params.append(f[key])
     if f["pais"] == "br":
         clauses.append("p.country='BR'")
+    elif f["pais"] == "exterior":
+        clauses.append(EXTERIOR.replace("{t}", "p."))
     elif f["pais"] == "global":
         clauses.append("p.remote='remote' AND p.country=''")
     elif f["pais"] == "br_global":
@@ -101,6 +108,7 @@ def facets(db, uf: str, now: float) -> dict:
     out["pais"] = {
         "br": db.execute(f"SELECT count(*) FROM postings{base} AND country='BR'", p).fetchone()[0],
         "global": db.execute(f"SELECT count(*) FROM postings{base} AND remote='remote' AND country=''", p).fetchone()[0],
+        "exterior": db.execute(f"SELECT count(*) FROM postings{base} AND " + EXTERIOR.replace("{t}", ""), p).fetchone()[0],
     }
     out["uf"] = {r[0]: r[1] for r in db.execute(f"SELECT uf,count(*) FROM postings{base} AND uf!='' GROUP BY uf", p)}
     out["cidades"] = []

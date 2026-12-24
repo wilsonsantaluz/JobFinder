@@ -139,7 +139,7 @@ export function JobsPage() {
   if (values.nivel) activeChips.push({ key: "nivel", label: facets?.labels.nivel[values.nivel] || values.nivel });
   if (values.modo) activeChips.push({ key: "modo", label: facets?.labels.modo[values.modo] || values.modo });
   if (values.pais) {
-    const pMap: Record<string, string> = { br: "Brasil", global: "Remoto global", br_global: "Brasil + remoto global" };
+    const pMap: Record<string, string> = { br: "Brasil", exterior: "Exterior", global: "Remoto global", br_global: "Brasil + remoto global" };
     activeChips.push({ key: "pais", label: pMap[values.pais] || values.pais });
   }
   if (values.uf) activeChips.push({ key: "uf", label: values.uf });

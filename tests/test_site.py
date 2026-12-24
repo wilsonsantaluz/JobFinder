@@ -91,6 +91,21 @@ class SiteApiTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_exterior_filter_counts_everything_outside_brazil_except_remote_without_country(self):
+        exterior = lambda: self.client.get("/api/v1/jobs", params={"pais": "exterior"}).json()["total"]
+        self.assertEqual(exterior(), 0)                                             # fixture: 3 BR + 1 remoto sem país
+        self.assertEqual(self.client.get("/api/v1/facets").json()["pais"]["exterior"], 0)
+        db = sqlite3.connect(self.path)
+        db.execute("UPDATE postings SET remote='onsite', country='' WHERE title='AI Architect'")       # ex.: "Berlin, Germany" sem país detectado
+        db.commit()
+        self.assertEqual(exterior(), 1)
+        db.execute("UPDATE postings SET country='DE' WHERE title='AI Architect'")                      # com país conhecido
+        db.commit()
+        db.close()
+        self.assertEqual(exterior(), 1)
+        self.assertEqual(self.client.get("/api/v1/facets").json()["pais"]["exterior"], 1)
+        self.assertEqual(self.client.get("/api/v1/jobs", params={"pais": "br"}).json()["total"], 3)   # BR não é afetado
+
     def test_jobs_list_filters_and_new_badge(self):
         data = self.client.get("/api/v1/jobs").json()
         self.assertEqual(data["total"], 4)
