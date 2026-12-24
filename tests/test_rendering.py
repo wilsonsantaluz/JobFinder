@@ -98,6 +98,12 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(report["new_boards_registered"], 1)
         self.assertIsNotNone(self.db.execute("SELECT 1 FROM ats_boards WHERE ats='gupy' AND board='acme'").fetchone())
 
+    def test_counts_separate_extracted_from_tech_jobs(self):
+        report = run(self.db, FakeRenderer({HOME: career_page(LISTING)}), FakeLlm(GOOD))
+        self.assertEqual((report["jobs_extracted"], report["tech_jobs"]), (3, 2))
+        self.assertEqual(self.db.execute("SELECT jobs FROM render_state").fetchone()[0], 2)
+        self.assertEqual(len(self.postings()), 2)
+
     def test_foreign_domain_page_is_rejected(self):
         foreign = RenderedPage("https://outro.com/carreiras", "<html></html>", "x", ())
         report = run(self.db, FakeRenderer({HOME: foreign}), FakeLlm(GOOD))

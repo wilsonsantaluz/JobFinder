@@ -14,7 +14,7 @@ import time
 from jobfinder.infra.http_client import safe_url, same_site
 from jobfinder.infra.llm import BudgetExceeded, LlmError
 from jobfinder.ingestion import ai_extract
-from jobfinder.ingestion.ats import RENDERED, VISIBLE_WINDOW, apply_listing, ensure_schema, register_from_career_sources
+from jobfinder.ingestion.ats import RENDERED, VISIBLE_WINDOW, apply_listing, ensure_schema, register_from_career_sources, tech_jobs
 from jobfinder.ingestion.ats.adapters import ADAPTERS, _job
 from jobfinder.ingestion.discovery import SCHEMA_KB, adapter_for, career_links, extract_native, observe, store_career
 from jobfinder.ingestion.legacy_greenhouse import SCHEMA, utcnow
@@ -122,12 +122,13 @@ def render_company(db, client, renderer, llm, run, company, now, pace=lambda url
             ai_error = "llm: " + str(exc)[:200]
             LOGGER.warning("LLM falhou em %s: %s", domain, exc)
     raw = list({j["ext_id"]: j for j in raw}.values())[:MAX_JOBS_PER_COMPANY]
+    tech = len(tech_jobs(raw))                  # só vagas de tecnologia são gravadas; a contagem reflete isso
     if raw:
         apply_listing(db, ensure_rendered_board(db, company, now), raw, now, close_missing=False)
     status = "ok" if pages else "error"
     db.execute("""INSERT OR REPLACE INTO render_state(domain,last_rendered,status,jobs,boards,via,error) VALUES(?,?,?,?,?,?,?)""",
-               (domain, now, status, len(raw), max(found_boards, 0), via, (ai_error or "; ".join(errors))[:400] or None))
-    return {"domain": domain, "status": status, "jobs": len(raw), "boards": max(found_boards, 0), "via": via, "error": ai_error or None}
+               (domain, now, status, tech, max(found_boards, 0), via, (ai_error or "; ".join(errors))[:400] or None))
+    return {"domain": domain, "status": status, "jobs": tech, "extracted": len(raw), "boards": max(found_boards, 0), "via": via, "error": ai_error or None}
 
 
 def run_render(db, client, renderer, llm, limit=150, deadline=None, clock=time.time, pace=lambda url: None):
@@ -150,7 +151,7 @@ def run_render(db, client, renderer, llm, limit=150, deadline=None, clock=time.t
         db.execute("UPDATE discovery_runs SET finished_at=?,visited=? WHERE id=?", (utcnow(), len(results), run))
     return {"run_id": run, "companies": len(results), "ok": sum(r["status"] == "ok" for r in results),
             "errors": sum(r["status"] == "error" for r in results), "new_boards_registered": registered,
-            "jobs_extracted": sum(r["jobs"] for r in results), "via": {v: sum(r["via"] == v for r in results) for v in ("ats-link", "json-ld", "llm")},
+            "jobs_extracted": sum(r["extracted"] for r in results), "tech_jobs": sum(r["jobs"] for r in results), "via": {v: sum(r["via"] == v for r in results) for v in ("ats-link", "json-ld", "llm")},
             "expired_closed": closed, "llm_errors": [r["error"] for r in results if r["error"]][:5]}
 
 
