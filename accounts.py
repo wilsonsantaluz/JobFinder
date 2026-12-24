@@ -20,11 +20,11 @@ from contextlib import contextmanager
 from pathlib import Path
 
 SESSION_DAYS = 30
-MIN_PASSWORD = 10
+MIN_PASSWORD = 6
 MAX_PASSWORD = 200
 EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s.]{2,}$")
 SCRYPT = (2 ** 14, 8, 1)
-COMMON = {"1234567890", "12345678910", "0123456789", "password12", "senha12345", "qwertyuiop", "1q2w3e4r5t", "abcdefghij",
+COMMON = {"123456", "654321", "1234567", "12345678", "qwerty", "abcdef", "abc123", "senha1", "senha123", "password", "1234567890", "12345678910", "0123456789", "password12", "senha12345", "qwertyuiop", "1q2w3e4r5t", "abcdefghij",
           "passw0rd123", "123456789a", "brasil2026", "senha123456"}
 
 SCHEMA = """

@@ -119,7 +119,7 @@ Três ideias de projeto sustentam o resto:
 
 ### Front-end público
 
-HTML renderizado no servidor + **CSS puro** (`site.css`, tema claro/escuro automático via `prefers-color-scheme`). Sem JavaScript na busca; o Turnstile opcional usa JavaScript no cadastro. Sem cookies para visitantes anônimos e sem rastreadores. Cabeçalhos de segurança em toda resposta (`Content-Security-Policy: default-src 'none'`, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer`). Saída 100% escapada.
+HTML renderizado no servidor + **CSS puro** (`site.css`, tema claro/escuro automático via `prefers-color-scheme`). Sem JavaScript na busca; o Turnstile opcional usa JavaScript no cadastro. Sem cookies para visitantes anônimos e sem rastreadores. Cabeçalhos de segurança em toda resposta (`Content-Security-Policy: default-src 'none'`, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin`). Saída 100% escapada.
 
 ### Infraestrutura
 
@@ -306,7 +306,7 @@ Segurança das contas (`accounts.py`, só biblioteca padrão):
 
 | Aspecto | Implementação |
 |---|---|
-| Senha | scrypt (n=2¹⁴, r=8, p=1), sal aleatório, comparação em tempo constante; mínimo de 10 caracteres, bloqueio de senhas triviais; hash fictício para igualar o tempo quando o e-mail não existe |
+| Senha | scrypt (n=2¹⁴, r=8, p=1), sal aleatório, comparação em tempo constante; mínimo de 6 caracteres, bloqueio de senhas triviais (recomendam-se senhas mais longas); hash fictício para igualar o tempo quando o e-mail não existe |
 | Sessão | Token de 256 bits; só o SHA-256 fica no banco; cookie `HttpOnly`, `Secure`, `SameSite=Lax`, 30 dias |
 | CSRF | Token HMAC em todo POST (por sessão para logados; assinado e com validade de 6 h para formulários anônimos) + verificação de `Origin`/`Sec-Fetch-Site` |
 | Força bruta | Login: 8 tentativas/15 min por e-mail e 15/10 min por IP; cadastro: 10/h por IP; recuperação: 5/h por e-mail e 8/h por IP |

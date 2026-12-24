@@ -64,6 +64,11 @@ class PublicUiTests(unittest.TestCase):
         self.assertIn('value="empresa" selected', body)
         self.assertIn('aria-label="Remover filtro SP"', body)
         self.assertIn('aria-label="Buscar vagas"', body)
+        details = [attrs for tag, attrs in tags if tag == "details" and attrs.get("class") == "filters"]
+        self.assertEqual(len(details), 1)
+        self.assertNotIn("open", details[0])
+        self.assertIn("Filtros avançados (1)", body)
+        self.assertNotIn('class="sidebar"', body)
 
     def test_public_pages_and_safe_filter_chips(self):
         for path in ("/", "/empresas", "/sobre-mim", "/sobre", "/privacidade"):

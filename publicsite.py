@@ -247,13 +247,15 @@ def form(f, fc):
                  f'{icon("search")}<input type="search" name="q" value="{esc(f["q"])}" '
                  'placeholder="Cargo, tecnologia, empresa ou cidade" aria-label="Buscar vagas">'
                  '<button>Buscar vagas</button></div>' + hidden + '</form>')
-    sidebar = (f'<details class="filters" open><summary>{icon("filter")}<span>Filtros</span></summary>'
+    active_count = sum(bool(f[key]) for key in ("familia", "nivel", "modo", "pais", "uf", "cidade", "periodo"))
+    count_label = f" ({active_count})" if active_count else ""
+    filters = (f'<details class="filters"><summary>{icon("filter")}<span>Filtros avançados{count_label}</span></summary>'
                f'<div class="filter-fields">{fields}<p class="small co">Para ver as cidades de um estado, selecione o estado e aplique.</p>'
-               '<button form="job-search" class="filter-apply">Aplicar filtros</button><a class="clear" href="/">Limpar filtros</a></div></details>')
+               '<div class="filter-actions"><a class="clear" href="/">Limpar filtros</a><button form="job-search" class="filter-apply">Aplicar filtros</button></div></div></details>')
     ordering = ('<label class="sort">Ordenar por <select form="job-search" name="ordem"><option value="recentes">Mais recentes</option>'
                 f'<option value="empresa"{" selected" if f["ordem"] == "empresa" else ""}>Empresa (A–Z)</option></select></label>'
                 '<button form="job-search" class="ghost sort-apply">Aplicar</button>')
-    return searchbar, sidebar, ordering
+    return searchbar, filters, ordering
 
 def place(row):
     if row["city"]:
@@ -306,7 +308,7 @@ def page_home(db, q, now, ctx):
     rows, total = search(db, f, page, now)
     seen = ctx.accounts.seen_ids(ctx.user["id"], [r["id"] for r in rows]) if ctx.on and ctx.user else set()
     ncom = ctx.accounts.comment_counts([r["id"] for r in rows]) if ctx.on and rows else {}
-    searchbar, sidebar, ordering = form(f, fc)
+    searchbar, filters, ordering = form(f, fc)
     stats = '<div class="metrics">' + metric("briefcase", fc["total"], "vagas abertas") + metric("building", fc["companies"], "empresas") + metric("clock", fc["new24"], "novas nas últimas 24 h") + '</div>'
     active = []
     values = {"familia": taxonomy.FAMILY_LABELS, "nivel": taxonomy.SENIORITY_LABELS, "modo": taxonomy.REMOTE_LABELS,
@@ -317,10 +319,12 @@ def page_home(db, q, now, ctx):
             label = values.get(key, {}).get(value, value)
             active.append(f'<a class="active-filter" href="/?{esc(qs(f, **{key: ""}, **({"cidade": ""} if key == "uf" else {})))}" aria-label="Remover filtro {esc(label)}">{esc(label)} <span aria-hidden="true">×</span></a>')
     active_html = '<div class="active-filters">' + "".join(active) + '</div>' if active else ""
-    body = ('<section class="hero"><div class="hero-inner"><h1>Encontre sua próxima <span>oportunidade.</span></h1>'
-            '<p class="hero-copy">Vagas de tecnologia, direto das fontes oficiais das empresas.</p>' + searchbar +
-            stats + f'<p class="fresh hero-fresh">{icon("check")} Fontes verificadas {esc(ago(fc["last"], now))}</p></div></section>'
-            '<div class="explore"><aside class="sidebar">' + sidebar + '</aside><section class="results" aria-label="Resultados da busca">'
+    body = ('<section class="hero" aria-label="Busca de vagas"><div class="hero-inner"><div class="hero-heading">'
+            '<div><h1>Encontre sua próxima <span>oportunidade.</span></h1>'
+            '<p class="hero-copy">Vagas de tecnologia, direto das fontes oficiais das empresas.</p></div>'
+            f'<div class="hero-status">{stats}<p class="fresh hero-fresh">{icon("check")} Fontes verificadas {esc(ago(fc["last"], now))}</p></div></div>'
+            + searchbar + filters + '</div></section>'
+            '<div class="explore"><section class="results" aria-label="Resultados da busca">'
             f'<div class="results-heading"><div><h2>Explore as vagas</h2><p class="count">{total} resultado{"s" if total != 1 else ""}</p></div>'
             f'<div class="sorting">{ordering}</div></div>{active_html}')
     body += "".join(card(r, now, seen, ncom) for r in rows) if rows else '<div class="empty">Nenhuma vaga com esses filtros. Tente menos termos ou outra área. <a href="/">Limpar busca</a></div>'
@@ -473,7 +477,7 @@ def page_static(title, content, ctx):
     return 200, "text/html; charset=utf-8", shell(title, '<article class="prose">' + content + "</article>", ctx)
 
 def msg(text, kind="error"):
-    return f'<!--email_off--><p class="msg {kind}">{esc(text)}</p><!--/email_off-->' if text else ""
+    return f'<!--email_off--><p class="msg {kind}" role="{"alert" if kind == "error" else "status"}">{esc(text)}</p><!--/email_off-->' if text else ""
 
 def field(name, label, kind="text", value="", extra=""):
     return f'<label>{esc(label)}<input type="{kind}" name="{name}" value="{esc(value)}" {extra}></label>'
@@ -505,7 +509,7 @@ def page_login(ctx, error="", email="", nxt="/", status=200):
 def page_recover(ctx, error="", email=""):
     inner = (field("email", "E-mail", "email", email, 'required autocomplete="email"') +
              field("code", "Código de recuperação", "text", "", 'required autocomplete="off" placeholder="XXXXXX-XXXXXX-XXXXXX-XXXXXX"') +
-             field("password", f"Nova senha (mínimo {acc.MIN_PASSWORD} caracteres)", "password", "", f'required minlength="{acc.MIN_PASSWORD}" autocomplete="new-password"') +
+             field("password", f"Nova senha (mínimo {acc.MIN_PASSWORD} caracteres)", "password", "", f'required minlength="{acc.MIN_PASSWORD}" maxlength="{acc.MAX_PASSWORD}" autocomplete="new-password"') +
              "<button>Redefinir senha</button>")
     body = (f'<article class="prose narrow"><h1>Recuperar acesso</h1><p>Como não enviamos e-mails, a recuperação usa o <strong>código</strong> '
             f'mostrado quando você criou a conta.</p>{msg(error)}{post_form("/recuperar", ctx.csrf, inner)}</article>')
@@ -703,7 +707,9 @@ def handler(db_path, trust_proxy=False, per_minute=120, users_db=None, secure_co
             self.send_header("Content-Length", str(len(data)))
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
-            self.send_header("Referrer-Policy", "no-referrer")
+            # no-referrer pode produzir Origin: null em POST de formulários do navegador.
+            # same-origin preserva a origem nos POSTs internos e não divulga referer fora do site.
+            self.send_header("Referrer-Policy", "same-origin")
             self.send_header("Content-Security-Policy", csp or "default-src 'none'; img-src 'self'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
             self.send_header("Vary", "Cookie")
             for k, v in (extra or {}).items():
@@ -737,6 +743,9 @@ def handler(db_path, trust_proxy=False, per_minute=120, users_db=None, secure_co
             extra = dict(result[3]) if len(result) > 3 else {}
             csp = extra.pop("_csp", None)
             extra.setdefault("Cache-Control", "no-store" if private or status != 200 else "public, max-age=60")
+            if private:
+                extra.setdefault("CDN-Cache-Control", "no-store")
+                extra.setdefault("Cloudflare-CDN-Cache-Control", "no-store")
             self.send(status, ctype, body, head, extra, csp)
 
         # ------------------------------------------------------------------ GET
@@ -791,10 +800,41 @@ def handler(db_path, trust_proxy=False, per_minute=120, users_db=None, secure_co
             if self.headers.get("Sec-Fetch-Site") == "cross-site":
                 return False
             origin = self.headers.get("Origin")
-            if not origin or origin == "null":
-                return origin is None
-            host = (self.headers.get("Host") or "").split(":")[0].lower()
-            return (urlsplit(origin).hostname or "").lower() == host
+            if origin is None:
+                return True    # clientes antigos podem não enviar Origin; CSRF continua obrigatório
+            # Atrás do Caddy/Cloudflare, Host pode ser o serviço interno e o transporte é HTTP.
+            # Usar exclusivamente a origem pública configurada evita confiar em cabeçalhos
+            # X-Forwarded-Host/Proto arbitrários e não enfraquece a proteção contra outros sites.
+            expected = PUBLIC_URL if trust_proxy else "http://" + (self.headers.get("Host") or "")
+            try:
+                actual, allowed = urlsplit(origin), urlsplit(expected)
+                def key(url):
+                    return (url.scheme.lower(), (url.hostname or "").lower(),
+                            url.port or (443 if url.scheme == "https" else 80))
+                return (actual.scheme in ("http", "https") and bool(actual.hostname)
+                        and not (actual.username or actual.password or actual.path or actual.query or actual.fragment)
+                        and key(actual) == key(allowed))
+            except ValueError:
+                return False
+
+        def invalid_form(self, path, form, ctx, origin_ok):
+            # Não refazer a ação rejeitada nem exibir valores enviados por outra origem.
+            text = "Sua sessão ou formulário expirou. Preencha a senha novamente e tente continuar."
+            if origin_ok and not ctx.user:
+                email = (form.get("email") or "").strip()[:254]
+                nxt = safe_next(form.get("next"))
+                nick = (form.get("nickname") or "")[:24]
+                if path == "/cadastro":
+                    return (403, *page_register(ctx, text, email, nxt, nick)[1:])
+                if path == "/entrar":
+                    return page_login(ctx, text, email, nxt, 403)
+                if path == "/recuperar":
+                    return (403, *page_recover(ctx, text, email)[1:])
+            retry = path if path in ("/cadastro", "/entrar", "/recuperar", "/conta") else "/"
+            body = ('<article class="prose narrow"><h1>Requisição inválida ou expirada</h1>'
+                    '<p>Nenhuma alteração foi realizada. Abra o formulário novamente e tente de novo.</p>'
+                    f'<p><a class="cta" href="{esc(retry)}">Voltar e tentar novamente</a></p></article>')
+            return resp(403, "text/html; charset=utf-8", shell("Tente novamente — JobFinder", body, ctx))
 
         def do_POST(self):
             form = self.read_form()                      # sempre esvazia o corpo (evita reset da conexão)
@@ -806,8 +846,11 @@ def handler(db_path, trust_proxy=False, per_minute=120, users_db=None, secure_co
             if not limiter.allow(self.client_ip()):
                 return self.send(429, "text/plain; charset=utf-8", "Muitas requisições.", extra={"Retry-After": "30"})
             ctx, _ = self.context()
-            if not self.same_origin() or not accounts.csrf_valid(form.get("csrf"), ctx.token or None):
-                return self.send(403, "text/plain; charset=utf-8", "Requisição inválida ou expirada. Volte e tente novamente.", extra={"Cache-Control": "no-store"})
+            origin_ok = self.same_origin()
+            if not origin_ok or not accounts.csrf_valid(form.get("csrf"), ctx.token or None):
+                return self.reply(self.invalid_form(p.path, form, ctx, origin_ok), False, private=True)
+            if ctx.user and p.path in ("/cadastro", "/entrar", "/recuperar"):
+                return self.reply(redirect("/conta"), False, private=True)
             try:
                 result = self.route_post(p.path, form, ctx)
             except sqlite3.Error:

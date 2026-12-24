@@ -224,6 +224,69 @@ class AccountFlowTests(unittest.TestCase):
         st, r, _ = b.request("POST", "/cadastro", {"csrf": b.csrf("/conta") if False else "x", "email": "a@a.com"})
         self.assertEqual(st, 403)
 
+    def test_six_character_password_and_recovery(self):
+        import re
+        b, st, body = self.signup("six@example.com", "m9a2Kx")
+        self.assertEqual(st, 200)
+        code = re.search(r"[A-Z2-7]{6}(?:-[A-Z2-7]{6}){3}", body).group(0)
+        anon = Browser(self.base)
+        page = anon.request("GET", "/cadastro")[2]
+        self.assertIn('minlength="6"', page)
+        self.assertIn("Senha (mínimo 6 caracteres)", page)
+        self.assertEqual(anon.request("POST", "/entrar", {"csrf": anon.csrf("/entrar"), "email": "six@example.com", "password": "m9a2Kx"})[0], 303)
+        fresh = Browser(self.base)
+        self.assertIn("Nova senha (mínimo 6 caracteres)", fresh.request("GET", "/recuperar")[2])
+        st, _, _ = fresh.request("POST", "/recuperar", {"csrf": fresh.csrf("/recuperar"), "email": "six@example.com", "code": code, "password": "a3n8Bq"})
+        self.assertEqual(st, 200)
+        self.assertEqual(b.request("GET", "/conta")[0], 303)  # recuperação revoga sessões anteriores
+        new = Browser(self.base)
+        self.assertEqual(new.request("POST", "/entrar", {"csrf": new.csrf("/entrar"), "email": "six@example.com", "password": "a3n8Bq"})[0], 303)
+
+    def test_expired_auth_form_reissued_without_password(self):
+        import re
+        b = Browser(self.base)
+        payload = {"csrf": "expired", "email": "retry@example.com", "password": "m4a7Nk", "aceito": "1", "nickname": "Retry Test", "next": "/?q=python"}
+        st, r, body = b.request("POST", "/cadastro", payload)
+        self.assertEqual(st, 403)
+        self.assertIn("text/html", r.getheader("Content-Type"))
+        self.assertEqual(r.getheader("Cache-Control"), "no-store")
+        self.assertEqual(r.getheader("Cloudflare-CDN-Cache-Control"), "no-store")
+        self.assertIn('value="retry@example.com"', body)
+        self.assertIn('value="Retry Test"', body)
+        self.assertNotIn("m4a7Nk", body)
+        self.assertNotIn("jf_session", b.cookies)
+        csrf = re.search(r'name="csrf" value="([^"]+)"', body).group(1)
+        self.assertNotEqual(csrf, "expired")
+        self.assertEqual(b.request("POST", "/cadastro", {**payload, "csrf": csrf})[0], 200)
+        b = Browser(self.base)
+        for path in ("/entrar", "/recuperar"):
+            st, r, body = b.request("POST", path, {"csrf": "expired", "email": "retry@example.com", "password": "m4a7Nk"})
+            self.assertEqual(st, 403)
+            self.assertIn('name="csrf"', body)
+            self.assertIn('value="retry@example.com"', body)
+            self.assertNotIn("m4a7Nk", body)
+
+    def test_proxy_public_origin_and_reject_cross_origin(self):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), jfsite.handler(self.path, trust_proxy=True, per_minute=1000, users_db=str(Path(self.tmp.name) / "proxied.sqlite3"), secure_cookies=False))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            b = Browser(f"http://127.0.0.1:{server.server_port}")
+            public = {"Host": "site:18770", "Origin": jfsite.PUBLIC_URL, "Sec-Fetch-Site": "same-origin"}
+            _, headers, page = b.request("GET", "/cadastro", headers=public)
+            self.assertIn("Criar conta", page)
+            self.assertEqual(headers.getheader("Referrer-Policy"), "same-origin")
+            form = {"csrf": b.csrf("/cadastro"), "email": "proxy@example.com", "password": "k3R6ta", "aceito": "1", "nickname": "Proxy Test"}
+            for origin in ("https://evil.example", "http://jobfinder.wrluz.com", "https://jobfinder.wrluz.com:8443", "null"):
+                st, _, _ = b.request("POST", "/cadastro", form, headers={**public, "Origin": origin, "X-Forwarded-Host": "evil.example"})
+                self.assertEqual(st, 403)
+                self.assertNotIn("jf_session", b.cookies)
+            self.assertEqual(b.request("POST", "/cadastro", form, headers=public)[0], 200)
+            self.assertEqual(b.request("POST", "/sair", {"csrf": b.csrf("/")}, headers=public)[0], 303)
+            self.assertEqual(b.request("POST", "/entrar", {"csrf": b.csrf("/entrar"), "email": "proxy@example.com", "password": "k3R6ta"}, headers=public)[0], 303)
+            self.assertEqual(b.request("GET", "/conta", headers=public)[0], 200)
+        finally:
+            server.shutdown(); server.server_close()
+
     def test_cookie_flags(self):
         b = Browser(self.base)
         _, r, _ = b.request("POST", "/cadastro", {"csrf": b.csrf("/cadastro"), "email": "flags@example.com", "password": "senha-bem-longa-1", "aceito": "1", "nickname": next(NICKS)})

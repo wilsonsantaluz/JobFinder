@@ -30,12 +30,13 @@ class AccountTests(unittest.TestCase):
         self.assertFalse(acc.verify_password("outra", h))
         self.assertNotEqual(h, acc.hash_password("uma-senha-longa-123"))     # sal aleatório
         self.assertFalse(acc.verify_password("x", "lixo"))
-        for bad in ("curta", "1234567890", "aaaaaaaaaaaa", "x" * 300):
+        for bad in ("curta", "123456", "qwerty", "1234567890", "aaaaaaaaaaaa", "x" * 300):
             with self.assertRaises(acc.AccountError):
                 acc.check_password(bad)
         with self.assertRaises(acc.AccountError):
             acc.check_password("joaosilva12", "joaosilva12@x.com")
         acc.check_password("uma-senha-longa-123")
+        acc.check_password("m9a2Kx")
 
     def test_register_login_and_duplicates(self):
         uid, code = self.a.register("  Ana@Example.COM ", "senha-bem-longa-1")

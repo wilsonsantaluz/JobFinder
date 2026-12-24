@@ -20,13 +20,13 @@ A interface pública combina uma busca orientada a resultados com uma identidade
 | Cards de vagas, empresas, estados vazios | `publicsite.card`, `page_companies`, `site.css` |
 | Detalhes, histórico, comentários, perfil profissional, formulários | Funções `page_*` em `publicsite.py` |
 
-A busca usa um único formulário GET. Controles externos na sidebar e na ordenação pertencem ao formulário via atributo HTML `form="job-search"`. Isso mantém filtros combinados, paginação, URLs compartilháveis, API e feed existentes. Estado/cidade mantém a seleção em duas etapas: aplicar o estado para listar suas cidades.
+A busca usa um único formulário GET. Controles externos no painel de filtros avançados (recolhido por padrão) e na ordenação pertencem ao formulário via atributo HTML `form="job-search"`. Isso mantém filtros combinados, paginação, URLs compartilháveis, API e feed existentes. Estado/cidade mantém a seleção em duas etapas: aplicar o estado para listar suas cidades.
 
-Em telas estreitas, os filtros são um disclosure nativo que pode ser recolhido; os cards reorganizam metadados em linhas e a navegação pode rolar horizontalmente. Não há dependência de JavaScript.
+Em qualquer largura, a busca principal permanece visível e os filtros avançados são um expander nativo, fechado inicialmente. Os resultados ocupam toda a largura; em telas estreitas, os filtros e os cards reorganizam seus campos sem rolagem horizontal. Não há dependência de JavaScript.
 
 ## Segurança, dados e deploy
 
-A refatoração não altera SQL, coletores, persistência, autenticação, CSRF, Turnstile, política CSP ou contratos JSON/Atom. CSS e SVG são servidos pelo mesmo domínio com versionamento de cache. Não há migração de dados nem fontes externas. A imagem de perfil existente é mantida.
+A refatoração visual não altera SQL, coletores, persistência, Turnstile, política CSP ou contratos JSON/Atom. Os formulários de autenticação aceitam senhas com pelo menos 6 caracteres, preservam CSRF e rejeitam origens externas; atrás do proxy, a origem esperada é a URL pública configurada. Respostas de autenticação não são armazenadas pelo navegador/CDN. CSS e SVG são servidos pelo mesmo domínio com versionamento de cache. Não há migração de dados nem fontes externas. A imagem de perfil existente é mantida.
 
 ## Validação
 
