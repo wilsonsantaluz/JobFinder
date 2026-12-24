@@ -32,8 +32,9 @@ def _session_user(rt, request: Request):
     return (token if user else ""), user
 
 
-def _public_user(user: dict) -> dict:
+def _public_user(user: dict, rt=None) -> dict:
     return {
+        "is_owner": bool(rt and user["email"].lower() in rt.owners),
         "id": user["id"],
         "email": user["email"],
         "nickname": user.get("nickname") or "",
@@ -55,7 +56,7 @@ def auth_me(request: Request):
         csrf = rt.accounts.csrf_for_session(token) if user else rt.accounts.csrf_anonymous()
     return {
         "accounts_enabled": rt.accounts is not None,
-        "user": _public_user(user) if user else None,
+        "user": _public_user(user, rt) if user else None,
         "csrf_token": csrf,
         "turnstile_sitekey": rt.turnstile["sitekey"] if rt.turnstile else "",
         "min_password": acc.MIN_PASSWORD,
@@ -91,7 +92,7 @@ def register(payload: RegisterRequest, request: Request, response: Response):
     new_token = rt.accounts.create_session(user_id)
     set_session_cookie(response, new_token, rt.secure_cookies)
     return {
-        "user": {"id": user_id, "email": email, "nickname": nick, "banned": False},
+        "user": _public_user({"id": user_id, "email": email, "nickname": nick, "banned": False}, rt),
         "csrf_token": rt.accounts.csrf_for_session(new_token),
         "recovery_code": code,
     }
@@ -103,7 +104,7 @@ def login(payload: LoginRequest, request: Request, response: Response):
     _require_accounts(rt)
     token, current = _session_user(rt, request)
     if current:
-        return {"user": _public_user(current), "csrf_token": rt.accounts.csrf_for_session(token)}
+        return {"user": _public_user(current, rt), "csrf_token": rt.accounts.csrf_for_session(token)}
     require_csrf(request, rt.accounts, token, rt.trust_proxy, rt.public_url)
     ip = client_ip(request, rt.trust_proxy)
     email = payload.email.strip().lower()[:254]
@@ -117,7 +118,7 @@ def login(payload: LoginRequest, request: Request, response: Response):
     new_token = rt.accounts.create_session(user_id)
     user = rt.accounts.user_for(new_token)
     set_session_cookie(response, new_token, rt.secure_cookies)
-    return {"user": _public_user(user), "csrf_token": rt.accounts.csrf_for_session(new_token)}
+    return {"user": _public_user(user, rt), "csrf_token": rt.accounts.csrf_for_session(new_token)}
 
 
 @router.post("/recover", response_model=AuthResultResponse)
@@ -143,7 +144,7 @@ def recover(payload: RecoverRequest, request: Request, response: Response):
     user = rt.accounts.user_for(new_token)
     set_session_cookie(response, new_token, rt.secure_cookies)
     return {
-        "user": _public_user(user),
+        "user": _public_user(user, rt),
         "csrf_token": rt.accounts.csrf_for_session(new_token),
         "recovery_code": new_code,
     }

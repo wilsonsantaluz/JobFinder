@@ -94,6 +94,7 @@ class UserInfo(BaseModel):
     email: str
     nickname: str
     banned: bool = False
+    is_owner: bool = False
 
 
 class AuthStateResponse(BaseModel):
@@ -179,3 +180,13 @@ class DashboardPageResponse(BaseModel):
     page: int
     page_size: int
     items: list[dict[str, Any]]
+
+
+class ProfileRequest(BaseModel):
+    profile: dict
+
+
+class ProfileResponse(BaseModel):
+    profile: dict
+    updated_at: float | None = None
+

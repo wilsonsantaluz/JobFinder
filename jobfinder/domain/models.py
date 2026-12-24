@@ -47,3 +47,13 @@ class BoardStatus:
     reopened: int = 0
     closed: int = 0
     error: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class RenderedPage:
+    """Página após execução de JavaScript: HTML final, texto visível e links (href absoluto, rótulo)."""
+
+    url: str
+    html: str
+    text: str
+    links: tuple[tuple[str, str], ...] = ()

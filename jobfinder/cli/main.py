@@ -8,6 +8,8 @@ COMMANDS = {
     "dashboard": ("Painel interno de operação (FastAPI + React/MUI, somente leitura)", "jobfinder.cli.dashboard:main"),
     "backup": ("Backup consistente do banco SQLite de contas", "jobfinder.cli.backup:main"),
     "moderate": ("Moderação de comentários e banimento de contas (uso do operador)", "jobfinder.cli.moderate:main"),
+    "render": ("Job noturno: renderiza páginas de carreiras com Chromium e extrai vagas (IA opcional)", "jobfinder.cli.render:main"),
+    "llm": ("Testa e inspeciona a integração com provedores de IA", "jobfinder.cli.render:llm_main"),
     "discover": ("Execução avulsa de descoberta company-first", "jobfinder.cli.discover:main"),
     "legacy-scan": ("Coletor Greenhouse legado (v0.1)", "jobfinder.cli.discover:legacy_main"),
 }

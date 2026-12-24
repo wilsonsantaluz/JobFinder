@@ -106,6 +106,17 @@ Três ideias de projeto sustentam o resto:
 | `html.parser.HTMLParser` | Extração de links, tabelas, JSON-LD e `__NEXT_DATA__` | Parsing tolerante sem BeautifulSoup |
 | `urllib.robotparser` | Respeito ao `robots.txt` | Biblioteca padrão |
 
+### Renderização noturna e IA
+
+| Tecnologia | Uso | Por quê |
+|---|---|---|
+| **Playwright + Chromium headless** | Job `render`, 1x/dia (03:00 BRT), em container próprio | Lê páginas de carreira montadas com JavaScript; isolado em `jobfinder/cli/render_browser.py` |
+| `RequestPolicy` | SSRF no navegador | HTTPS/443, DNS público e bloqueio de imagem/mídia/fonte em cada requisição |
+| **LLM via API OpenAI-compatível** (DeepSeek, depois Groq) | Plano B de extração | Só devolve índices de links; o código verifica domínio e título. Orçamento diário e cache por hash |
+| Perfil mestre (`accounts/profile.py`) | Base da futura candidatura assistida | JSON validado, visível só ao dono (`/edge/owner.json`) |
+
+Comandos: `python -m jobfinder render status|run`, `python -m jobfinder llm test|usage`. Detalhes na [ADR-0006](docs/adr/0006-nightly-render-and-llm-extraction.md).
+
 ### Coleta
 
 | Técnica | Onde |
@@ -507,7 +518,7 @@ docker compose exec catalog python -c "import sqlite3;s=sqlite3.connect('/var/li
 
 | Item | Situação |
 |---|---|
-| Sites próprios que dependem de JavaScript | Não suportados (Playwright exigiria imagem de gigabytes e muita RAM) |
+| Sites próprios que dependem de JavaScript | Suportados pelo job noturno (`render`, Playwright + LLM como plano B); cobertura depende de a página listar vagas com links do próprio domínio |
 | Outros ATS (Teamtailor, Pinpoint, BambooHR, Workday…) | Sem API pública simples; entram sob demanda via novo adaptador |
 | Sondagem de boards por nome de empresa | Lenta e conservadora; hoje a cobertura vem sobretudo das sementes e dos links de carreira |
 | Descrição completa da vaga | Guarda só um resumo (até 3.000 caracteres) quando a fonte entrega |

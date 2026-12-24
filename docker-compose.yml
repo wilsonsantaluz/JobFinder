@@ -1,7 +1,7 @@
 name: jobfinder
 services:
   catalog:
-    build: .
+    build: {context: ., target: app}
     image: jobfinder:latest
     container_name: jobfinder-catalog
     restart: unless-stopped
@@ -35,6 +35,23 @@ services:
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
     logging: {driver: json-file, options: {max-size: "10m", max-file: "3"}}
+  render:
+    # Job noturno: às 06:00 UTC (03:00 em Brasília) abre o Chromium, relê páginas de carreiras que dependem de JavaScript
+    # e, se houver /edge/llm.json, usa IA como plano B (sempre verificada pelo código). Fora desse horário só espera.
+    build: {context: ., target: render}
+    image: jobfinder-render:latest
+    container_name: jobfinder-render
+    restart: unless-stopped
+    depends_on: [catalog]
+    command: ["python","-m","jobfinder","render","--db","/var/lib/jobfinder/jobfinder.sqlite3","run","--at-utc","06:00","--limit","150","--max-minutes","120","--llm-file","/edge/llm.json"]
+    volumes: ["jobfinder-data:/var/lib/jobfinder","jobfinder-edge:/edge:ro"]
+    mem_limit: 1536m
+    shm_size: 512m
+    cpus: 2.0
+    pids_limit: 512
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    logging: {driver: json-file, options: {max-size: "5m", max-file: "3"}}
   backup:
     # Backup diário do users.sqlite3 (API de backup do SQLite, verificado com integrity_check); guarda os 7 mais recentes.
     # Destino: pasta C:\JobFinderBackups do Windows, para você poder copiar para outro disco ou nuvem.

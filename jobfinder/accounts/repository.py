@@ -28,6 +28,7 @@ from jobfinder.accounts.security import (
     sha,
     verify_password,
 )
+from jobfinder.accounts.profile import PROFILE_SCHEMA, get_profile
 from jobfinder.infra.rate_limit import SlidingLimiter
 
 SCHEMA = """
@@ -69,7 +70,7 @@ class Accounts:
         self.path, self.clock = str(path), clock
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         with self.db() as db:
-            db.executescript(SCHEMA)
+            db.executescript(SCHEMA + PROFILE_SCHEMA)
             have = {r[1] for r in db.execute("PRAGMA table_info(users)")}
             for col, decl in MIGRATIONS:
                 if col not in have:
@@ -327,7 +328,8 @@ class Accounts:
             user = db.execute("SELECT email,nickname,created_at,last_login FROM users WHERE id=?", (user_id,)).fetchone()
             visits = [dict(r) for r in db.execute("SELECT * FROM visits WHERE user_id=? ORDER BY last_view DESC", (user_id,))]
             comments = [dict(r) for r in db.execute("SELECT id,posting_id,job_title,company,body,created_at,status FROM comments WHERE user_id=? ORDER BY created_at DESC", (user_id,))]
-        return {"conta": dict(user) if user else None, "historico": visits, "comentarios": comments}
+        return {"conta": dict(user) if user else None, "historico": visits, "comentarios": comments,
+                "perfil": get_profile(self, user_id)[0]}
 
     def delete_user(self, user_id, password):
         with self.db() as db:

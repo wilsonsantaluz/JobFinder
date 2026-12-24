@@ -1,6 +1,8 @@
 """Contratos (Ports) em typing.Protocol para inversão de dependência (DIP/ISP)."""
 from typing import Any, Protocol
 
+from jobfinder.domain.models import RenderedPage
+
 
 class ClockPort(Protocol):
     """Fonte de timestamp UTC em segundos (facilita testes determinísticos)."""
@@ -44,3 +46,17 @@ class MailerPort(Protocol):
     """Envio de mensagem de e-mail para o formulário de contato opcional."""
 
     def __call__(self, cfg: dict[str, Any], msg: Any) -> bool: ...
+
+
+class PageRendererPort(Protocol):
+    """Renderizador de páginas com JavaScript (navegador headless), isolado na borda da aplicação."""
+
+    def render(self, url: str) -> RenderedPage: ...
+
+    def close(self) -> None: ...
+
+
+class LlmPort(Protocol):
+    """Modelo de linguagem que devolve um objeto JSON; com cache e orçamento aplicados pela implementação."""
+
+    def chat_json(self, system: str, user: str, *, max_tokens: int = 1200, cache_key: str | None = None) -> dict[str, Any]: ...

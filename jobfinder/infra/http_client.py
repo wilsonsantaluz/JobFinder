@@ -110,7 +110,8 @@ class Client:
         raw, _ = self.get(url)
         return json.loads(raw)
 
-    def page(self, url):
+    def can_fetch(self, url):
+        """Consulta (com cache) o robots.txt do host; usado também por quem renderiza páginas fora deste cliente."""
         host = check_url(url)
         if host not in self.robots:
             parser = RobotFileParser()
@@ -122,7 +123,10 @@ class Client:
                     raise
                 parser.parse([])
             self.robots[host] = parser
-        if not self.robots[host].can_fetch("JobFinder", url):
+        return self.robots[host].can_fetch("JobFinder", url)
+
+    def page(self, url):
+        if not self.can_fetch(url):
             raise PermissionError("robots.txt não permite a coleta desta página")
         return self.get(url)
 

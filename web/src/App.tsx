@@ -8,6 +8,7 @@ import { JobsPage } from "./features/jobs/JobsPage";
 import { JobDetailPage } from "./features/jobs/JobDetailPage";
 import { CompaniesPage } from "./features/companies/CompaniesPage";
 import { AccountPage } from "./features/account/AccountPage";
+import { ProfilePage } from "./features/account/ProfilePage";
 import { AboutPage } from "./features/info/AboutPage";
 import { PrivacyPage } from "./features/info/PrivacyPage";
 
@@ -44,6 +45,7 @@ export function App() {
             <Route path="/cadastro" element={<RegisterPage />} />
             <Route path="/recuperar" element={<RecoverPage />} />
             <Route path="/conta" element={<AccountPage />} />
+            <Route path="/conta/perfil" element={<ProfilePage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </PublicLayout>

@@ -23,6 +23,7 @@ EMPTY_INTERVAL = 24 * 3600
 EMPTY_STREAK_TO_CLOSE = 3
 VISIBLE_WINDOW = 3 * 86400        # vaga só é exibida se vista nos últimos 3 dias
 PROBE_INTERVAL = 30 * 86400
+RENDERED = "rendered"             # pseudo-ATS: vagas extraídas de páginas de carreiras renderizadas (job noturno)
 
 SCHEMA_ATS = """
 CREATE TABLE IF NOT EXISTS ats_boards (
@@ -141,6 +142,16 @@ def scan_board(db, client, board_row, clock=time.time):
         return _failure(db, board_row, now, f"HTTP {exc.code}", gone=exc.code in (404, 410), exc=exc)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         return _failure(db, board_row, now, str(exc))
+    return apply_listing(db, board_row, raw, now)
+
+
+def apply_listing(db, board_row, raw, now, close_missing=True):
+    """Persiste uma listagem lida da fonte, com as regras de frescor.
+
+    close_missing=False (boards 'rendered', extraídos por navegador/IA): vagas ausentes não são encerradas na hora;
+    deixam de ser exibidas sozinhas ao passar da janela de visibilidade, evitando oscilação por omissão do extrator.
+    """
+    ats, board = board_row["ats"], board_row["board"]
     rows = tech_jobs(raw)
     baseline = board_row["first_ok"] is None
     new = reopened = closed = 0
@@ -168,7 +179,9 @@ def scan_board(db, client, board_row, clock=time.time):
                      search_text(board_row["company"], j), j["city"], taxonomy.norm(j["city"]), j["uf"], current["id"]))
         prev_open = db.execute("SELECT count(*) FROM postings WHERE ats=? AND board=? AND status='open'", (ats, board)).fetchone()[0] - new - reopened
         streak = board_row["empty_streak"]
-        if not raw and prev_open > 0:
+        if not close_missing:
+            streak = 0
+        elif not raw and prev_open > 0:
             streak += 1                       # listagem vazia é suspeita: só encerra após várias leituras
             if streak >= EMPTY_STREAK_TO_CLOSE:
                 closed = _close_missing(db, ats, board, seen, now)
@@ -256,7 +269,7 @@ def sync(db, client, scan_limit=40, probe_limit=25, seeds_path=None, clock=time.
     seeded = load_seeds(db, seeds_path)
     registered = register_from_career_sources(db)
     now = clock()
-    due = db.execute("SELECT * FROM ats_boards WHERE state!='disabled' AND next_due<=? ORDER BY next_due LIMIT ?", (now, scan_limit)).fetchall()
+    due = db.execute("SELECT * FROM ats_boards WHERE state!='disabled' AND ats!=? AND next_due<=? ORDER BY next_due LIMIT ?", (RENDERED, now, scan_limit)).fetchall()
     scans = []
     for row in due:
         scans.append(scan_board(db, client, row, clock))

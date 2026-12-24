@@ -91,6 +91,12 @@ export interface UserInfo {
   email: string;
   nickname: string;
   banned: boolean;
+  is_owner?: boolean;
+}
+
+export interface ProfileResponse {
+  profile: Record<string, unknown>;
+  updated_at: number | null;
 }
 
 export interface AuthStateResponse {

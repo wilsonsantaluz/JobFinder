@@ -2,6 +2,15 @@
 
 Todas as mudanças relevantes do JobFinder são documentadas neste arquivo, seguindo [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [1.1.0] — 2026-12-24
+
+### Added
+- Job noturno `jobfinder render` (container `render`, 03:00 de Brasília) que renderiza páginas de carreira com Chromium/Playwright, aplica SSRF a cada requisição do navegador e grava vagas no pseudo-ATS `rendered`.
+- Interface de LLM (`jobfinder/infra/llm.py`) com cadeia DeepSeek → Groq, orçamento diário, cache e registro de uso; comando `jobfinder llm test|usage`.
+- Extração de vagas por IA como plano B, sempre verificada de forma determinística.
+- Perfil mestre (somente dono): `/api/v1/me/profile` e página `/conta/perfil`.
+- ADR [`0006`](docs/adr/0006-nightly-render-and-llm-extraction.md).
+
 ## [1.0.0] — 2026-12-23
 
 ### Added

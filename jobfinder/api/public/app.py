@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from jobfinder import accounts as acc, paths
 from jobfinder.api.public import account as account_routes
 from jobfinder.api.public import auth as auth_routes
+from jobfinder.api.public import profile as profile_routes
 from jobfinder.api.public import jobs as jobs_routes
 from jobfinder.api.public import queries
 from jobfinder.api.security import PROJECT_URL, PUBLIC_URL, apply_security_headers, client_ip
@@ -35,12 +36,13 @@ class PublicRuntime:
     public_url: str
     limiter: Limiter
     dist_dir: Path | None
+    owners: frozenset = frozenset()
 
 
 def _is_private_path(path: str) -> bool:
     return (
-        path.startswith(("/api/v1/auth", "/api/v1/account", "/ir/", "/sobre-mim", "/wilson.jpg"))
-        or path in ("/entrar", "/cadastro", "/recuperar", "/conta", "/health")
+        path.startswith(("/api/v1/auth", "/api/v1/account", "/api/v1/me", "/ir/", "/sobre-mim", "/wilson.jpg"))
+        or path in ("/entrar", "/cadastro", "/recuperar", "/conta", "/conta/perfil", "/health")
         or path.startswith("/api/v1/comments")
         or path.endswith(("/applied", "/comments"))
     )
@@ -125,6 +127,7 @@ def _register_spa_routes(app: FastAPI, rt: PublicRuntime) -> None:
             "cadastro": "Criar conta — JobFinder",
             "recuperar": "Recuperar acesso — JobFinder",
             "conta": "Minha conta — JobFinder",
+            "conta/perfil": "Perfil mestre — JobFinder",
         }
         if full_path not in titles:
             html = render_spa_html(rt.dist_dir, title="Página não encontrada — JobFinder")
@@ -145,6 +148,7 @@ def create_public_app(
     verify=None,
     public_url: str = PUBLIC_URL,
     dist_dir: str | Path | None = None,
+    owners=frozenset(),
 ) -> FastAPI:
     resolved_dist = Path(dist_dir) if dist_dir is not None else paths.WEB_DIST_DIR
     rt = PublicRuntime(
@@ -157,6 +161,7 @@ def create_public_app(
         public_url=public_url.rstrip("/"),
         limiter=Limiter(per_minute),
         dist_dir=resolved_dist if resolved_dist.is_dir() else None,
+        owners=frozenset(owners),
     )
     app = FastAPI(title="JobFinder API", version="1.0.0", docs_url="/docs", redoc_url=None)
     app.state.runtime = rt
@@ -189,5 +194,6 @@ def create_public_app(
     app.include_router(jobs_routes.router)
     app.include_router(auth_routes.router)
     app.include_router(account_routes.router)
+    app.include_router(profile_routes.router)
     _register_spa_routes(app, rt)
     return app

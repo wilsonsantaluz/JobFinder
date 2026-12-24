@@ -113,6 +113,22 @@ export function AccountPage() {
         </CardContent>
       </Card>
 
+      {state.user.is_owner && (
+        <Card>
+          <CardContent sx={{ p: { xs: 2.5, sm: 3 } }}>
+            <Typography variant="subtitle1" fontWeight={700} gutterBottom>
+              Perfil mestre
+            </Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+              Recurso do dono: seus dados de carreira para gerar currículos e preencher candidaturas.
+            </Typography>
+            <Button component={RouterLink} to="/conta/perfil" variant="outlined">
+              Editar perfil mestre
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
       <Card>
         <CardContent sx={{ p: { xs: 2.5, sm: 3 } }}>
           <Typography variant="subtitle1" fontWeight={700} gutterBottom>

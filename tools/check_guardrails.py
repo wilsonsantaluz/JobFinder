@@ -29,6 +29,8 @@ DOMAIN_FORBIDDEN_STDLIB = {
 }
 
 API_ALLOWED_EXTERNAL = {"fastapi", "pydantic", "starlette", "uvicorn"}
+# Playwright é dependência opcional (extra "render") e só pode ser importado neste arquivo de borda.
+PLAYWRIGHT_FILE = "jobfinder/cli/render_browser.py"
 API_WRITE_TOKENS = ("INSERT ", "UPDATE ", "DELETE ", "ALTER TABLE", "CREATE TABLE", "DROP TABLE")
 STRAY_ROOT_SUFFIXES = (".py", ".css", ".json")
 
@@ -183,6 +185,8 @@ def check_external_import_boundaries(parsed) -> list[str]:
     for py_file, _, tree in parsed:
         layer = _layer_of(py_file)
         allowed = stdlib | API_ALLOWED_EXTERNAL if layer in ("api", "cli") else stdlib
+        if _rel(py_file) == PLAYWRIGHT_FILE:
+            allowed = allowed | {"playwright"}
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 mods = [a.name.split(".")[0] for a in node.names]
