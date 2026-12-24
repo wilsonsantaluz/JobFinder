@@ -22,7 +22,7 @@ A interface pública combina uma busca orientada a resultados com uma identidade
 
 A busca usa um único formulário GET. Controles externos na sidebar de filtros e na ordenação pertencem ao formulário via atributo HTML `form="job-search"`. Isso mantém filtros combinados, paginação, URLs compartilháveis, API e feed existentes. Estado/cidade mantém a seleção em duas etapas: aplicar o estado para listar suas cidades.
 
-A barra de pesquisa permanece visível e a visão geral (apresentação, métricas e atualização) é um expander nativo fechado inicialmente. Os filtros continuam no painel lateral, aberto por padrão; em telas estreitas, ficam acima dos resultados. Os cards reorganizam seus campos sem rolagem horizontal. Não há dependência de JavaScript.
+A barra de pesquisa permanece visível e a visão geral (apresentação, métricas e atualização) é um expander nativo fechado inicialmente. Os filtros continuam no painel lateral, aberto por padrão; em telas estreitas, ficam acima dos resultados. Os cards reorganizam seus campos sem rolagem horizontal. Não há dependência de JavaScript. A conta usa uma coluna central com largura uniforme, espaçamento explícito entre perfil, atividade e dados, sem sobreposição dos cartões; ações de exportação e exclusão ficam isoladas do histórico.
 
 ## Segurança, dados e deploy
 

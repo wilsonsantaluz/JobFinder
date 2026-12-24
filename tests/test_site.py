@@ -311,6 +311,19 @@ class AccountFlowTests(unittest.TestCase):
         b2, st, _ = self.signup("dup@example.com")
         self.assertIn("já está cadastrado", self.signup("DUP@example.com")[2])
 
+    def test_account_layout_and_empty_tabs(self):
+        b, st, _ = self.signup("layout-account@example.com")
+        self.assertEqual(st, 200)
+        for path, hint in (("/conta", "As vagas que você abrir"), ("/conta?aba=candidaturas", "As vagas que você marcar")):
+            st, _, body = b.request("GET", path)
+            self.assertEqual(st, 200)
+            for cls in ("account-layout", "account-profile", "account-activity", "account-items", "account-data", "account-delete"):
+                self.assertIn(f'class="{cls}"', body)
+            self.assertIn(hint, body)
+            self.assertIn('href="/conta/exportar"', body)
+            self.assertIn('action="/conta/excluir"', body)
+            self.assertIn('action="/conta/apelido"', body)
+
     def test_login_logout_and_open_redirect_protection(self):
         self.signup("login@example.com")
         b = Browser(self.base)

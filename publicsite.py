@@ -500,8 +500,8 @@ def page_account(db, ctx, q, now, notice=""):
         marks = ",".join("?" for _ in rows)
         live = {r["id"]: r for r in db.execute(f"SELECT id,status,last_seen FROM postings WHERE id IN ({marks})", [r["posting_id"] for r in rows])}
     counts = ctx.accounts.counts(ctx.user["id"])
-    tabs = (f'<nav class="tabs"><a href="/conta"{" class=active" if not only else ""}>Histórico ({counts["viewed"]})</a>'
-            f'<a href="/conta?aba=candidaturas"{" class=active" if only else ""}>Candidaturas marcadas ({counts["applied"]})</a></nav>')
+    tabs = (f'<nav class="tabs" aria-label="Atividade da conta"><a href="/conta"{" class=active aria-current=page" if not only else ""}>Histórico ({counts["viewed"]})</a>'
+            f'<a href="/conta?aba=candidaturas"{" class=active aria-current=page" if only else ""}>Candidaturas marcadas ({counts["applied"]})</a></nav>')
     items = ""
     for r in rows:
         job = live.get(r["posting_id"])
@@ -518,14 +518,21 @@ def page_account(db, ctx, q, now, notice=""):
                   f'<div class="chips">{status}</div></div><div class="side"><span>Visto {esc(ago(r["last_view"], now))}</span>'
                   f'<span>{esc(detail)}</span></div></article>')
     if not rows:
-        items = '<div class="empty">Nada por aqui ainda. As vagas que você abrir aparecem neste histórico.</div>'
+        hint = "As vagas que você marcar como candidaturas aparecem aqui." if only else "As vagas que você abrir aparecem neste histórico."
+        items = f'<div class="empty account-empty"><strong>Nada por aqui ainda.</strong><p>{hint}</p><a class="ghost" href="/">Buscar vagas</a></div>'
     danger = post_form("/conta/excluir", ctx.csrf, field("password", "Confirme sua senha para excluir a conta", "password", "", 'required autocomplete="current-password"') +
                        '<button class="danger">Excluir minha conta e todo o histórico</button>')
     nick = post_form("/conta/apelido", ctx.csrf, field("nickname", "Apelido público (usado nos comentários)", "text", ctx.user.get("nickname", ""), 'required minlength="3" maxlength="24"') + '<button class="ghost">Salvar apelido</button>')
-    body = (f'<section class="page-intro account-intro"><h1>Minha conta</h1><p class="co">{esc(ctx.user["email"])}</p><div class="metrics">{metric("briefcase", counts["viewed"], "vagas vistas")}{metric("check", counts["applied"], "candidaturas marcadas")}</div></section>{msg(notice)}<details{"" if ctx.user.get("nickname") else " open"}><summary>Apelido: {esc(ctx.user.get("nickname") or "não definido")}</summary>{nick}</details>{tabs}{items}'
-            + (pager({"aba": "candidaturas"} if only else {}, page, total, "/conta") if total > PAGE_SIZE else "")
-            + '<section class="prose"><h2>Seus dados</h2><p><a href="/conta/exportar">Baixar meus dados (JSON)</a></p>'
-            + f'<details><summary>Excluir conta</summary>{danger}</details></section>')
+    pagination = pager({"aba": "candidaturas"} if only else {}, page, total, "/conta") if total > PAGE_SIZE else ""
+    body = (f'<div class="account-layout"><section class="page-intro account-intro">'
+            f'<div><h1>Minha conta</h1><p class="co">{esc(ctx.user["email"])}</p></div>'
+            f'<div class="metrics">{metric("briefcase", counts["viewed"], "vagas vistas")}{metric("check", counts["applied"], "candidaturas marcadas")}</div></section>'
+            f'{msg(notice)}<details class="account-profile"{" open" if not ctx.user.get("nickname") else ""}>'
+            f'<summary>Apelido: {esc(ctx.user.get("nickname") or "não definido")}</summary>{nick}</details>'
+            f'<section class="account-activity" aria-label="Histórico e candidaturas">{tabs}<div class="account-items">{items}</div>{pagination}</section>'
+            '<section class="account-data" aria-label="Seus dados"><div class="account-data-header"><h2>Seus dados</h2>'
+            '<a class="ghost" href="/conta/exportar">Baixar meus dados (JSON)</a></div>'
+            f'<details class="account-delete"><summary>Excluir conta</summary>{danger}</details></section></div>')
     return 200, "text/html; charset=utf-8", shell("Minha conta — JobFinder", body, ctx)
 
 def api_jobs(db, q, now):
