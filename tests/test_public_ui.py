@@ -66,9 +66,13 @@ class PublicUiTests(unittest.TestCase):
         self.assertIn('aria-label="Buscar vagas"', body)
         details = [attrs for tag, attrs in tags if tag == "details" and attrs.get("class") == "filters"]
         self.assertEqual(len(details), 1)
-        self.assertNotIn("open", details[0])
-        self.assertIn("Filtros avançados (1)", body)
-        self.assertNotIn('class="sidebar"', body)
+        self.assertIn("open", details[0])
+        self.assertIn('class="sidebar"', body)
+        overview = [attrs for tag, attrs in tags if tag == "details" and attrs.get("class") == "hero-overview"]
+        self.assertEqual(len(overview), 1)
+        self.assertNotIn("open", overview[0])
+        self.assertLess(body.index('class="hero-overview"'), body.index('id="job-search"'))
+        self.assertLess(body.index('class="sidebar"'), body.index('class="filters"'))
 
     def test_public_pages_and_safe_filter_chips(self):
         for path in ("/", "/empresas", "/sobre-mim", "/sobre", "/privacidade"):

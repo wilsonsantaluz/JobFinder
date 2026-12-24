@@ -37,9 +37,13 @@ with tempfile.TemporaryDirectory() as d:
                 if name in ['home','companies','detail','author','login','register']:
                     page.screenshot(path=str(output / f'{kind}-{name}.png'),full_page=True)
             page.goto(base+'/')
-            assert not page.locator('details.filters').evaluate('(el) => el.open')
-            page.click('details.filters summary')
-            assert page.locator('details.filters').evaluate('(el) => el.open')
+            assert page.locator('aside.sidebar details.filters').evaluate('(el) => el.open')
+            assert not page.locator('details.hero-overview').evaluate('(el) => el.open')
+            page.click('details.hero-overview summary')
+            assert page.locator('details.hero-overview').evaluate('(el) => el.open')
+            assert page.locator('input[name="q"]').is_visible()
+            page.click('details.hero-overview summary')
+            assert not page.locator('details.hero-overview').evaluate('(el) => el.open')
             page.select_option('select[name="familia"]','ai_ml')
             page.click('button.filter-apply')
             assert 'familia=ai_ml' in page.url and page.locator('.count').inner_text()=='1 resultado',page.url

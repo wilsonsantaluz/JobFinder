@@ -247,15 +247,13 @@ def form(f, fc):
                  f'{icon("search")}<input type="search" name="q" value="{esc(f["q"])}" '
                  'placeholder="Cargo, tecnologia, empresa ou cidade" aria-label="Buscar vagas">'
                  '<button>Buscar vagas</button></div>' + hidden + '</form>')
-    active_count = sum(bool(f[key]) for key in ("familia", "nivel", "modo", "pais", "uf", "cidade", "periodo"))
-    count_label = f" ({active_count})" if active_count else ""
-    filters = (f'<details class="filters"><summary>{icon("filter")}<span>Filtros avançados{count_label}</span></summary>'
+    sidebar = (f'<details class="filters" open><summary>{icon("filter")}<span>Filtros</span></summary>'
                f'<div class="filter-fields">{fields}<p class="small co">Para ver as cidades de um estado, selecione o estado e aplique.</p>'
-               '<div class="filter-actions"><a class="clear" href="/">Limpar filtros</a><button form="job-search" class="filter-apply">Aplicar filtros</button></div></div></details>')
+               '<button form="job-search" class="filter-apply">Aplicar filtros</button><a class="clear" href="/">Limpar filtros</a></div></details>')
     ordering = ('<label class="sort">Ordenar por <select form="job-search" name="ordem"><option value="recentes">Mais recentes</option>'
                 f'<option value="empresa"{" selected" if f["ordem"] == "empresa" else ""}>Empresa (A–Z)</option></select></label>'
                 '<button form="job-search" class="ghost sort-apply">Aplicar</button>')
-    return searchbar, filters, ordering
+    return searchbar, sidebar, ordering
 
 def place(row):
     if row["city"]:
@@ -308,7 +306,7 @@ def page_home(db, q, now, ctx):
     rows, total = search(db, f, page, now)
     seen = ctx.accounts.seen_ids(ctx.user["id"], [r["id"] for r in rows]) if ctx.on and ctx.user else set()
     ncom = ctx.accounts.comment_counts([r["id"] for r in rows]) if ctx.on and rows else {}
-    searchbar, filters, ordering = form(f, fc)
+    searchbar, sidebar, ordering = form(f, fc)
     stats = '<div class="metrics">' + metric("briefcase", fc["total"], "vagas abertas") + metric("building", fc["companies"], "empresas") + metric("clock", fc["new24"], "novas nas últimas 24 h") + '</div>'
     active = []
     values = {"familia": taxonomy.FAMILY_LABELS, "nivel": taxonomy.SENIORITY_LABELS, "modo": taxonomy.REMOTE_LABELS,
@@ -319,12 +317,15 @@ def page_home(db, q, now, ctx):
             label = values.get(key, {}).get(value, value)
             active.append(f'<a class="active-filter" href="/?{esc(qs(f, **{key: ""}, **({"cidade": ""} if key == "uf" else {})))}" aria-label="Remover filtro {esc(label)}">{esc(label)} <span aria-hidden="true">×</span></a>')
     active_html = '<div class="active-filters">' + "".join(active) + '</div>' if active else ""
-    body = ('<section class="hero" aria-label="Busca de vagas"><div class="hero-inner"><div class="hero-heading">'
-            '<div><h1>Encontre sua próxima <span>oportunidade.</span></h1>'
-            '<p class="hero-copy">Vagas de tecnologia, direto das fontes oficiais das empresas.</p></div>'
-            f'<div class="hero-status">{stats}<p class="fresh hero-fresh">{icon("check")} Fontes verificadas {esc(ago(fc["last"], now))}</p></div></div>'
-            + searchbar + filters + '</div></section>'
-            '<div class="explore"><section class="results" aria-label="Resultados da busca">'
+    overview = ('<details class="hero-overview"><summary>'
+                '<span class="hero-title">Encontre sua próxima <span>oportunidade.</span></span>'
+                f'<span class="hero-summary-stats"><strong>{fc["total"]}</strong> vagas abertas · <strong>{fc["companies"]}</strong> empresas</span>'
+                '<span class="hero-expand">Visão geral</span></summary><div class="hero-overview-body">'
+                '<p class="hero-copy">Vagas de tecnologia, direto das fontes oficiais das empresas.</p>'
+                f'<div class="hero-status">{stats}<p class="fresh hero-fresh">{icon("check")} Fontes verificadas {esc(ago(fc["last"], now))}</p></div></div></details>')
+    body = ('<section class="hero" aria-label="Busca de vagas"><div class="hero-inner"><h1 class="sr-only">Buscar vagas de tecnologia</h1>'
+            + overview + searchbar + '</div></section>'
+            '<div class="explore"><aside class="sidebar" aria-label="Filtros de vagas">' + sidebar + '</aside><section class="results" aria-label="Resultados da busca">'
             f'<div class="results-heading"><div><h2>Explore as vagas</h2><p class="count">{total} resultado{"s" if total != 1 else ""}</p></div>'
             f'<div class="sorting">{ordering}</div></div>{active_html}')
     body += "".join(card(r, now, seen, ncom) for r in rows) if rows else '<div class="empty">Nenhuma vaga com esses filtros. Tente menos termos ou outra área. <a href="/">Limpar busca</a></div>'

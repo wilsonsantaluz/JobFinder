@@ -20,9 +20,9 @@ A interface pública combina uma busca orientada a resultados com uma identidade
 | Cards de vagas, empresas, estados vazios | `publicsite.card`, `page_companies`, `site.css` |
 | Detalhes, histórico, comentários, perfil profissional, formulários | Funções `page_*` em `publicsite.py` |
 
-A busca usa um único formulário GET. Controles externos no painel de filtros avançados (recolhido por padrão) e na ordenação pertencem ao formulário via atributo HTML `form="job-search"`. Isso mantém filtros combinados, paginação, URLs compartilháveis, API e feed existentes. Estado/cidade mantém a seleção em duas etapas: aplicar o estado para listar suas cidades.
+A busca usa um único formulário GET. Controles externos na sidebar de filtros e na ordenação pertencem ao formulário via atributo HTML `form="job-search"`. Isso mantém filtros combinados, paginação, URLs compartilháveis, API e feed existentes. Estado/cidade mantém a seleção em duas etapas: aplicar o estado para listar suas cidades.
 
-Em qualquer largura, a busca principal permanece visível e os filtros avançados são um expander nativo, fechado inicialmente. Os resultados ocupam toda a largura; em telas estreitas, os filtros e os cards reorganizam seus campos sem rolagem horizontal. Não há dependência de JavaScript.
+A barra de pesquisa permanece visível e a visão geral (apresentação, métricas e atualização) é um expander nativo fechado inicialmente. Os filtros continuam no painel lateral, aberto por padrão; em telas estreitas, ficam acima dos resultados. Os cards reorganizam seus campos sem rolagem horizontal. Não há dependência de JavaScript.
 
 ## Segurança, dados e deploy
 
