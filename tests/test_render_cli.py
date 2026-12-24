@@ -60,6 +60,30 @@ class PolicyTests(unittest.TestCase):
         self.policy.reset()
         self.assertTrue(self.policy.allow("https://acme.com.br/x", "xhr"))
 
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:                                     # a imagem de testes comum não inclui o navegador
+    sync_playwright = None
+
+
+@unittest.skipIf(sync_playwright is None, "Playwright não instalado")
+class LinkExtractionTests(unittest.TestCase):
+    def test_svg_anchors_do_not_break_link_extraction(self):
+        from jobfinder.cli.render_browser import LINKS_JS
+        html = ('<a href="/vagas">Vagas</a><svg><a href="https://x.com/svg"><text>ícone</text></a></svg>'
+                '<a href="javascript:void(0)">js</a>')
+        try:
+            with sync_playwright() as p:
+                browser = p.chromium.launch(args=["--no-sandbox"])
+                page = browser.new_page()
+                page.set_content(html)
+                links = page.eval_on_selector_all("a[href]", LINKS_JS)
+                browser.close()
+        except Exception as exc:                        # navegador ausente neste ambiente
+            self.skipTest(str(exc)[:80])
+        self.assertTrue(all(isinstance(url, str) and isinstance(label, str) for url, label in links))
+        self.assertIn("https://x.com/svg", [url for url, _ in links])
+
 
 if __name__ == "__main__":
     unittest.main()

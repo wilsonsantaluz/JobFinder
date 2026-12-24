@@ -12,7 +12,13 @@ from jobfinder.infra.http_client import USER_AGENT, assert_public_dns, safe_url
 BLOCKED_TYPES = {"image", "media", "font"}
 CHROMIUM_ARGS = ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--mute-audio", "--no-first-run"]
 MAX_TEXT = 200_000
-LINKS_JS = "els => els.map(e => [e.href, (e.innerText || e.getAttribute('aria-label') || e.title || '').trim().slice(0, 200)])"
+# `href` de <a> dentro de SVG é um objeto (SVGAnimatedString): resolve o atributo e devolve sempre texto.
+LINKS_JS = """els => els.map(e => {
+  let url = '';
+  try { url = new URL(e.getAttribute('href') || '', document.baseURI).href; } catch (err) { url = ''; }
+  const label = e.innerText || e.getAttribute('aria-label') || e.getAttribute('title') || '';
+  return [url, String(label).trim().slice(0, 200)];
+})"""
 
 
 class RequestPolicy:
@@ -73,7 +79,7 @@ class PlaywrightRenderer:
                 self._settle(page, PlaywrightTimeout)
                 html = page.content()
                 text = page.inner_text("body")[:MAX_TEXT]
-                links = tuple((h, t) for h, t in page.eval_on_selector_all("a[href]", LINKS_JS) if urlsplit(h).scheme == "https")
+                links = tuple((h, t) for h, t in page.eval_on_selector_all("a[href]", LINKS_JS) if isinstance(h, str) and urlsplit(h).scheme == "https")
                 return RenderedPage(page.url, html, text, links)
             except PlaywrightTimeout as exc:
                 raise TimeoutError(f"tempo esgotado ao renderizar {url}") from exc
