@@ -17,9 +17,10 @@ jobs:
         run: docker compose up -d catalog dashboard site backup
       - name: Health check (painel e site público)
         run: |
-          check() { docker exec "$1" python -c "import urllib.request,sys;sys.exit(0 if b'ok' in urllib.request.urlopen('http://127.0.0.1:$2/health',timeout=3).read() else 1)"; }
-          for i in $(seq 1 20); do
-            if check jobfinder-dashboard 18765 && check jobfinder-site 18770; then exit 0; fi
-            sleep 3
+          # O uvicorn leva alguns segundos para abrir a porta; tentativas iniciais "recusadas" são esperadas e ficam em silêncio.
+          check() { docker exec "$1" python -c "import urllib.request,sys;sys.exit(0 if b'ok' in urllib.request.urlopen('http://127.0.0.1:$2/health',timeout=3).read() else 1)" 2>/dev/null; }
+          for i in $(seq 1 30); do
+            if check jobfinder-dashboard 18765 && check jobfinder-site 18770; then echo "saudável após $((i*3)) s"; exit 0; fi
+            echo "aguardando serviços ($i/30)..."; sleep 3
           done
           docker logs --tail 30 jobfinder-dashboard; docker logs --tail 30 jobfinder-site; exit 1

@@ -3,7 +3,7 @@ import ipaddress
 import json
 import socket
 import time
-from http.client import IncompleteRead
+from http.client import HTTPException, IncompleteRead
 from urllib.error import HTTPError
 from urllib.parse import urljoin, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -89,12 +89,19 @@ class Client:
             time.sleep(delay)
         self.last_request[host] = time.monotonic()
         req = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})
+        try:
+            return self._fetch(req)
+        except IncompleteRead as exc:
+            raise OSError("Resposta truncada pelo servidor") from exc
+        except HTTPException as exc:
+            # InvalidURL (redirect com caracteres inválidos), BadStatusLine etc. são falhas do site, não do crawler:
+            # viram OSError para entrar na fila de retry em vez de derrubar o processo.
+            raise OSError(f"Resposta HTTP inválida: {exc}") from exc
+
+    def _fetch(self, req):
         with self.opener.open(req, timeout=20) as response:
             check_url(response.url)
-            try:
-                raw = response.read(self.max_bytes + 1)
-            except IncompleteRead as exc:
-                raise OSError("Resposta truncada pelo servidor") from exc
+            raw = response.read(self.max_bytes + 1)
             if len(raw) > self.max_bytes:
                 raise ValueError("Resposta excede limite de tamanho")
             return raw.decode("utf-8", errors="replace"), response.url

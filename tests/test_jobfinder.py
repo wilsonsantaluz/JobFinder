@@ -58,5 +58,18 @@ class JobFinderTests(unittest.TestCase):
         self.assertEqual(db.execute("SELECT status FROM jobs").fetchone()[0], "not_listed")
         db.close()
 
+
+class MalformedResponseTests(unittest.TestCase):
+    """Site com redirect/resposta malformada vira OSError (retry), nunca uma exceção que derruba o crawler."""
+    def test_http_exceptions_become_oserror(self):
+        from http.client import BadStatusLine, IncompleteRead, InvalidURL
+        from unittest import mock
+        from jobfinder.infra import http_client
+        for exc in (InvalidURL("URL can't contain control characters. '/robots.txt?[object Object]'"), BadStatusLine("x"), IncompleteRead(b"a")):
+            client = http_client.Client(interval=0)
+            with mock.patch.object(client.opener, "open", side_effect=exc):
+                with self.assertRaises(OSError, msg=type(exc).__name__):
+                    client.get("https://example.com/robots.txt")
+
 if __name__ == "__main__":
     unittest.main()
