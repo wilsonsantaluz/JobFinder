@@ -1,6 +1,7 @@
 """Company-first discovery and persistent evidence. Standard library only."""
 import re
 import sqlite3
+import time
 from argparse import ArgumentTypeError
 from datetime import datetime, timezone
 from urllib.parse import urljoin, urlsplit
@@ -8,6 +9,7 @@ from urllib.parse import urljoin, urlsplit
 from jobfinder.domain.evidence import candidate, classify_application
 from jobfinder.domain.text import norm
 from jobfinder.infra.http_client import canonical, domain_key, safe_url, same_site
+from jobfinder.ingestion.ats import totvs
 from jobfinder.ingestion.directories import Document, SOCIAL, member_links
 from jobfinder.ingestion.legacy_greenhouse import SCHEMA, utcnow
 
@@ -28,6 +30,9 @@ CREATE TABLE IF NOT EXISTS career_sources (
  first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, state TEXT NOT NULL,
  PRIMARY KEY(domain,url)
 );
+CREATE TABLE IF NOT EXISTS company_priority (
+ domain TEXT PRIMARY KEY, priority INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS discovery_runs (
  id INTEGER PRIMARY KEY, started_at TEXT NOT NULL, finished_at TEXT,
  discovered INTEGER NOT NULL DEFAULT 0, visited INTEGER NOT NULL DEFAULT 0
@@ -47,10 +52,12 @@ CREATE TABLE IF NOT EXISTS native_jobs (
 CREATE INDEX IF NOT EXISTS idx_company_rotation ON companies(last_checked);
 CREATE INDEX IF NOT EXISTS idx_native_jobs_run ON native_jobs(run_id,state);
 """
+WRITE_GAP = 0.2
 CAREER = re.compile(r"trabalhe.conosco|venha.fazer.parte|carreiras?|oportunidades|area.do.candidato|"
                     r"talentos|careers?|join.us|jobs|work.with.us|vagas", re.I)
 ATS = {"job-boards.greenhouse.io", "boards.greenhouse.io", "jobs.lever.co", "jobs.ashbyhq.com",
-       "jobs.quickin.io", "apply.workable.com", "jobs.smartrecruiters.com", "careers.smartrecruiters.com"}
+       "jobs.quickin.io", "apply.workable.com", "jobs.smartrecruiters.com", "careers.smartrecruiters.com",
+       "atracaodetalentos.totvs.app"}
 ATS_SUFFIX = (".recruitee.com", ".gupy.io", ".inhire.app", ".vagas.solides.com.br")
 
 
@@ -106,6 +113,8 @@ def adapter_for(url):
         return "workable", first
     if host in ("jobs.smartrecruiters.com", "careers.smartrecruiters.com") and first and slug.fullmatch(first):
         return "smartrecruiters", first
+    if host == totvs.HOST and first and totvs.SLUG.match(first) and first.lower() not in totvs.RESERVED:
+        return "totvs", first
     for suffix, name in ((".recruitee.com", "recruitee"), (".gupy.io", "gupy"), (".inhire.app", "inhire"), (".vagas.solides.com.br", "solides")):
         if host.endswith(suffix):
             label = host[:-len(suffix)]
@@ -138,6 +147,8 @@ def store_career(db, domain, url, origin, state):
     adapter, board = adapter_for(url)
     if adapter == "greenhouse":
         url = "https://job-boards.greenhouse.io/" + board
+    elif adapter == "totvs":
+        url = totvs.board_url(board)
     now = utcnow()
     db.execute("""INSERT INTO career_sources VALUES(?,?,?,?,?,?,?,?)
         ON CONFLICT(domain,url) DO UPDATE SET last_seen=excluded.last_seen,state=excluded.state,
@@ -262,7 +273,22 @@ def visit_company(db, client, run, company, page_budget=6):
     return {"domain": domain, "state": state, "sources": count, "native_jobs": found, "pages": pages}
 
 
+def pick_visits(db, limit, due_before=None):
+    """Metade para empresas nunca visitadas e metade para revisitas, para uma carga grande não parar o resto.
+
+    Entre as novas: primeiro as cadastradas por sementes e diretórios, depois as do CNPJ por porte.
+    Vaga que sobrar de um lado é usada pelo outro.
+    """
+    new = db.execute("""SELECT c.* FROM companies c LEFT JOIN company_priority p USING(domain)
+        WHERE c.last_checked IS NULL ORDER BY COALESCE(p.priority,0),c.domain LIMIT ?""", (limit,)).fetchall()
+    old = db.execute("""SELECT * FROM companies WHERE last_checked IS NOT NULL AND (? IS NULL OR last_checked<=?)
+        ORDER BY last_checked,domain LIMIT ?""", (due_before, due_before, limit)).fetchall()
+    first = new[:max(limit - len(old), limit - limit // 2)]
+    return first + old[:limit - len(first)]
+
+
 def run_discovery(db, client, config, limit, page_budget, due_before=None):
+    """Grava empresa por empresa: a escrita não fica presa durante a rodada toda."""
     db.row_factory = sqlite3.Row
     db.executescript(SCHEMA + SCHEMA_KB)
     with db:
@@ -271,8 +297,12 @@ def run_discovery(db, client, config, limit, page_budget, due_before=None):
         for source in config.get("directories", []):
             if source.get("adapter") == "member_links":
                 added += discover_directory(db, client, run, source)
-        rows = db.execute("SELECT * FROM companies WHERE (? IS NULL OR last_checked IS NULL OR last_checked<=?) ORDER BY last_checked IS NOT NULL,last_checked,domain LIMIT ?", (due_before, due_before, limit)).fetchall()
-        visits = [visit_company(db, client, run, r, page_budget) for r in rows]
+    visits = []
+    for row in pick_visits(db, limit, due_before):
+        with db:
+            visits.append(visit_company(db, client, run, row, page_budget))
+        time.sleep(WRITE_GAP)                     # dá a vez a quem também grava (importador, job noturno)
+    with db:
         db.execute("UPDATE discovery_runs SET finished_at=?,discovered=?,visited=? WHERE id=?", (utcnow(), added, len(visits), run))
     return {"run_id": run, "new_companies": added, "visited": len(visits), "total_companies": db.execute("SELECT count(*) FROM companies").fetchone()[0],
             "visits": visits,

@@ -5,6 +5,7 @@ from datetime import datetime
 from urllib.parse import quote
 
 from jobfinder.domain.text import plain
+from jobfinder.ingestion.ats import totvs
 
 SLUG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,80}$")
 LABEL = re.compile(r"^[a-z0-9][a-z0-9-]{0,60}$")
@@ -218,8 +219,18 @@ def fetch_solides(client, board):
         page += 1
 
 
+def fetch_totvs(client, board):
+    """TOTVS Atração de Talentos: HTML público (com robots.txt); banco de talentos não é vaga."""
+    if not totvs.SLUG.match(board):
+        raise ValueError("Board TOTVS inválido")
+    markup, final = client.page(totvs.board_url(board))
+    company, items = totvs.parse_board(markup, final, board)
+    return [_job(i["data-code"], i.get("data-title"), i["href"], totvs.location_of(i), i.get("data-department-name"),
+                 company=company, country_hint="BR") for i in items if not totvs.is_talent_pool(i.get("data-title") or "")]
+
+
 ADAPTERS = {"greenhouse": fetch_greenhouse, "lever": fetch_lever, "ashby": fetch_ashby,
             "smartrecruiters": fetch_smartrecruiters, "workable": fetch_workable,
             "recruitee": fetch_recruitee, "gupy": fetch_gupy,
-            "inhire": fetch_inhire, "solides": fetch_solides}
+            "inhire": fetch_inhire, "solides": fetch_solides, "totvs": fetch_totvs}
 PROBE_ORDER = ("greenhouse", "lever", "ashby", "gupy", "smartrecruiters", "workable", "recruitee")

@@ -15,6 +15,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 
 from jobfinder.domain import taxonomy
+from jobfinder.ingestion.ats import totvs
 from jobfinder.ingestion.ats.adapters import ADAPTERS, LABEL, PROBE_ORDER, SLUG
 
 LOGGER = logging.getLogger("jobfinder.ats")
@@ -23,6 +24,7 @@ EMPTY_INTERVAL = 24 * 3600
 EMPTY_STREAK_TO_CLOSE = 3
 VISIBLE_WINDOW = 3 * 86400        # vaga só é exibida se vista nos últimos 3 dias
 PROBE_INTERVAL = 30 * 86400
+PORTAL_INTERVAL = 6 * 3600
 RENDERED = "rendered"             # pseudo-ATS: vagas extraídas de páginas de carreiras renderizadas (job noturno)
 
 SCHEMA_ATS = """
@@ -121,6 +123,24 @@ def register_from_career_sources(db):
                          WHERE s.board IS NOT NULL AND s.adapter IN (%s)""" % ",".join("?" for _ in ADAPTERS), tuple(ADAPTERS)).fetchall()
     with db:
         return sum(add_board(db, r[0], r[1], r[2], r[3], "career_page") for r in rows)
+
+
+def discover_portal(db, client, clock=time.time):
+    """Cadastra as empresas com vagas em destaque no portal Novo Trampo (plataforma TOTVS)."""
+    now, key = clock(), "portal:novotrampo"
+    last = db.execute("SELECT probed_at FROM ats_probes WHERE domain=?", (key,)).fetchone()
+    if last and now - last[0] < PORTAL_INTERVAL:
+        return 0
+    try:
+        markup, _ = client.page(totvs.PORTAL_URL)
+    except (OSError, ValueError) as exc:
+        LOGGER.warning("Portal Novo Trampo indisponível: %s", exc)
+        return 0
+    companies = totvs.portal_companies(markup)
+    with db:
+        added = sum(add_board(db, "totvs", slug, name, None, "portal", now) for slug, name in companies)
+        db.execute("INSERT OR REPLACE INTO ats_probes VALUES(?,?,?)", (key, now, str(len(companies))))
+    return added
 
 
 def _close_missing(db, ats, board, seen, now, reason_ok=True):

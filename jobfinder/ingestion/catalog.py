@@ -174,6 +174,8 @@ def cycle(db, client, config, task_limit, visit_limit, page_budget, revisit_hour
     vagas = None
     if boards or probes:
         try:
+            if boards:
+                ats.discover_portal(db, ats_client or client)
             vagas = ats.sync(db, ats_client or client, boards, probes, seeds)
         except (sqlite3.Error, OSError, ValueError) as exc:
             LOGGER.error("Sincronização de vagas falhou: %s", exc)

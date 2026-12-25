@@ -290,6 +290,41 @@
    "ats": "inhire",
    "board": "banni",
    "company": "Banni"
+  },
+  {
+   "ats": "totvs",
+   "board": "orletti",
+   "company": "Grupo Orletti"
+  },
+  {
+   "ats": "totvs",
+   "board": "vagasgrupopmz",
+   "company": "Grupo PMZ"
+  },
+  {
+   "ats": "totvs",
+   "board": "hiperidealvagas",
+   "company": "Hiperideal"
+  },
+  {
+   "ats": "totvs",
+   "board": "unimarka",
+   "company": "Unimarka"
+  },
+  {
+   "ats": "totvs",
+   "board": "carreirasinovabh",
+   "company": "Inova BH"
+  },
+  {
+   "ats": "totvs",
+   "board": "vagasgmtrack",
+   "company": "GMTrack"
+  },
+  {
+   "ats": "totvs",
+   "board": "vempratotvs",
+   "company": "TOTVS"
   }
  ]
 }

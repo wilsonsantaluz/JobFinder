@@ -13,6 +13,11 @@ from jobfinder.paths import DEFAULT_DISCOVERY_CONFIG
 LOGGER = logging.getLogger("jobfinder.catalog")
 
 
+def pause_after(result, idle):
+    """Coleta contínua: só espera quando a rodada não teve o que fazer."""
+    return 1 if result["visited"] or result["tasks_processed"] else idle
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="jobfinder catalog", description="Continuous employer catalog expansion (no job portals, no applications).")
     p.add_argument("--db", default="jobfinder.sqlite3")
@@ -24,7 +29,7 @@ def main(argv=None):
     exp.add_argument("--output", default="companies_export.csv")
     run = sub.add_parser("run")
     run.add_argument("--once", action="store_true")
-    run.add_argument("--interval", type=positive, default=900, help="segundos entre rodadas")
+    run.add_argument("--interval", type=positive, default=900, help="espera, em segundos, quando não há nada a visitar")
     run.add_argument("--tasks", type=positive, default=20)
     run.add_argument("--visits", type=int, default=30, help="0 apenas expande catálogo")
     run.add_argument("--page-budget", type=positive, default=6)
@@ -49,16 +54,17 @@ def main(argv=None):
         if a.command == "init":
             print(json.dumps({"new_companies": initialize(db, config), **status(db)}, ensure_ascii=False))
             return 0
-        client = DiscoveryClient()
-        ats_client = DiscoveryClient(interval=1.0)
-        ats_client.max_bytes = 25_000_000
         seeds = a.seeds if Path(a.seeds).exists() else str(Path(a.config).with_name(a.seeds))
         while True:
+            # Clientes novos a cada rodada: o cache de robots.txt não cresce sem limite.
+            client = DiscoveryClient()
+            ats_client = DiscoveryClient(interval=1.0)
+            ats_client.max_bytes = 25_000_000
             result = cycle(db, client, config, a.tasks, a.visits, a.page_budget, a.revisit_hours, a.boards, a.probes, seeds, ats_client)
             LOGGER.info("%s", json.dumps(result, ensure_ascii=False))
             if a.once:
                 break
-            time.sleep(a.interval)
+            time.sleep(pause_after(result, a.interval))
     except KeyboardInterrupt:
         LOGGER.info("Interrompido; fila persistida, leases vencidos são retomados.")
     finally:

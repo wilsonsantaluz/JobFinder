@@ -236,7 +236,7 @@ Detalhes em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DOMAIN-MODEL.md]
 
 ## Como a coleta funciona
 
-O serviço `python -m jobfinder catalog run` executa **ciclos** (padrão: a cada 15 min). Cada ciclo faz, nesta ordem:
+O serviço `python -m jobfinder catalog run` executa **ciclos** em sequência (só espera 15 min quando não há nada a fazer). Cada ciclo faz, nesta ordem:
 
 1. **Diretórios de empresas** (`--tasks`, padrão 20): consome a fila de tarefas dos adaptadores de associações (`member_links`, `member_table`, `heading_members`, `acate_profiles`). Só importa links **explicitamente rotulados** como site do associado; nunca todos os links da página.
 2. **Visita a empresas** (`--visits`, padrão 30): abre o site institucional, procura links de carreira (`trabalhe conosco`, `careers`, `vagas`…) dentro do domínio e em ATS conhecidos, e extrai vagas `JobPosting` em JSON-LD.
@@ -258,8 +258,13 @@ Boards chegam por três origens: `seed` (`ats_seeds.json`), `career_page` (link 
 | Gupy | `{b}.gupy.io/` (página pública) | Dados em `__NEXT_DATA__`; "banco de talentos" é descartado |
 | InHire | `api.inhire.app/job-posts/public/pages` (cabeçalho `x-tenant`) | O rótulo do host (`{b}.inhire.app`) é resolvido para o tenant; páginas-irmãs do grupo entram na mesma leitura |
 | Sólides | `apigw.solides.com.br/jobs/v3/home/vacancy?slug={b}` | Paginada; só vagas "em andamento" e não ocultas |
+| TOTVS | `atracaodetalentos.totvs.app/{b}` (página pública) | Todas as vagas no HTML; empresas novas vêm do portal `novotrampo.com.br` |
 
 Adicionar um ATS = uma função `fetch_<nome>(client, board)` que devolve vagas normalizadas, uma linha em `ADAPTERS` e testes com payload de exemplo.
+
+### Empresas a partir dos dados abertos do CNPJ
+
+O container `cnpj` confere uma vez por dia se a Receita Federal publicou um mês novo, baixa a carga (cerca de 7 GB, guardados no volume) e cadastra as empresas ativas do país com CNAE principal de tecnologia. O site vem do domínio do e-mail cadastrado (provedores gratuitos, contabilidades e domínios repetidos ficam de fora; o e-mail não é guardado). As maiores são visitadas primeiro, e metade de cada rodada fica para revisitas. Manualmente: `python -m jobfinder cnpj --apply` (país) ou `--uf BA --output cnpj_BA.csv` (só relatório de um estado).
 
 ---
 

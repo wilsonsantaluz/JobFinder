@@ -1,4 +1,6 @@
 .git
+cnpj_downloads
+cnpj_*.csv
 .venv
 *.sqlite3*
 __pycache__

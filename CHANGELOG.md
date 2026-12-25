@@ -2,6 +2,16 @@
 
 Todas as mudanças relevantes do JobFinder são documentadas neste arquivo, seguindo [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [Não lançado]
+
+### Added
+- Adaptador **TOTVS Atração de Talentos** (`atracaodetalentos.totvs.app`) e descoberta de empresas pelo portal Novo Trampo.
+- Container `cnpj` (comando `jobfinder cnpj`): a cada mês publicado pela Receita, cadastra as empresas de tecnologia ativas do país, com o site tirado do domínio do e-mail (o e-mail não é guardado).
+
+### Changed
+- A coleta é contínua: a pausa de 15 minutos só acontece quando não há nada a visitar.
+- A fila de visitas reserva metade de cada rodada para revisitas e visita as empresas do CNPJ por porte.
+
 ## [1.1.0] — 2026-12-24
 
 ### Added

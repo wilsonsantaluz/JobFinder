@@ -33,6 +33,21 @@ flowchart LR
 - Interface de LLM (DeepSeek → Groq) com orçamento diário, cache e registro de uso; a IA só sugere links e o código verifica domínio e título.
 - Aba **IA e crescimento** no painel, adaptadores InHire e Sólides, filtro **Exterior**, e perfil mestre visível só ao dono (`/conta/perfil`).
 
+### Descoberta nacional de empresas (entregue após a v1.1)
+
+- Container `cnpj`: importa mensalmente, dos dados abertos da Receita Federal, as empresas de tecnologia ativas do Brasil ([ADR-0007](adr/0007-cnpj-open-data-discovery.md)).
+- Adaptador **TOTVS Atração de Talentos** e descoberta de empresas pelo portal Novo Trampo.
+
+## Próximo — Ampliar a descoberta
+
+| Item | Critério de aceite |
+|---|---|
+| **Ler o `sitemap.xml` e testar caminhos comuns** (`/carreiras`, `/trabalhe-conosco`, `vagas.<domínio>`) | Mais páginas de carreira achadas por empresa visitada, medido antes e depois |
+| **Empregadores de TI fora dos CNAEs de tecnologia** (bancos, varejo, indústria), filtrados por porte | Só entram empresas de porte "demais"; medir quantas publicam vaga de tecnologia |
+| **Visitas em paralelo** (a coleta já é contínua, mas visita uma empresa por vez) | Mais empresas por dia, mantendo o limite por host, sem travar o banco nem estourar a memória |
+| **Limpeza do histórico de observações** | Banco para de crescer sem limite com a coleta contínua |
+| **Indicadores da importação no painel** (mês importado, empresas, quantas têm página de vagas) | Somente leitura, com teste em `tests/test_dashboard.py` |
+
 ## v1.2 — Cobertura de Fontes e Qualidade de Dados
 
 | Item | Camada / Pacote alvo | Ports / Contratos | Guardrails inegociáveis | Critério de aceite |
