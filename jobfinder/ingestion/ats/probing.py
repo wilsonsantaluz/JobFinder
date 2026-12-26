@@ -10,7 +10,7 @@ from urllib.error import HTTPError
 
 from jobfinder.infra.db import connect_wal
 from jobfinder.ingestion.ats.adapters import ADAPTERS, LABEL, PROBE_ORDER
-from jobfinder.ingestion.ats.sync import PROBE_INTERVAL, add_board, slug_candidates
+from jobfinder.ingestion.ats.sync import add_board, slug_candidates
 
 LOGGER = logging.getLogger("jobfinder.probing")
 SUBDOMAIN_ATS = ("recruitee", "gupy", "inhire", "solides")
@@ -58,14 +58,13 @@ def probe_platform(client, ats, company, pause):
     return found
 
 
-def pending(db, ats, limit, clock=time.time):
-    """Nunca sondadas primeiro (maiores antes), depois as vencidas há mais tempo."""
+def pending(db, ats, limit):
+    """Cada empresa é sondada uma única vez, as maiores antes; a que não respondeu à visita fica de fora."""
     return db.execute("""SELECT c.domain,c.name FROM companies c
         LEFT JOIN ats_probe_marks m ON m.ats=? AND m.domain=c.domain
         LEFT JOIN company_priority y ON y.domain=c.domain
-        WHERE m.domain IS NULL OR m.probed_at<?
-        ORDER BY m.probed_at IS NOT NULL,m.probed_at,COALESCE(y.priority,0),c.domain LIMIT ?""",
-        (ats, clock() - PROBE_INTERVAL, limit)).fetchall()
+        WHERE m.domain IS NULL AND COALESCE(c.state,'')!='unreachable'
+        ORDER BY COALESCE(y.priority,0),c.domain LIMIT ?""", (ats, limit)).fetchall()
 
 
 class Lane:
@@ -85,7 +84,7 @@ class Lane:
     def step(self, db):
         """Sonda um lote. Devolve quantas empresas foram concluídas."""
         done = 0
-        for company in pending(db, self.ats, BATCH, self.clock):
+        for company in pending(db, self.ats, BATCH):
             if self.stop.is_set():
                 break
             try:

@@ -13,8 +13,8 @@ def database():
     db = sqlite3.connect(":memory:")
     db.row_factory = sqlite3.Row
     ensure_schema(db)
-    db.execute("CREATE TABLE companies (domain TEXT PRIMARY KEY, name TEXT)")
-    db.executemany("INSERT INTO companies VALUES(?,?)", [("acme.com.br", "Acme"), ("beta.com.br", "Beta")])
+    db.execute("CREATE TABLE companies (domain TEXT PRIMARY KEY, name TEXT, state TEXT)")
+    db.executemany("INSERT INTO companies(domain,name) VALUES(?,?)", [("acme.com.br", "Acme"), ("beta.com.br", "Beta")])
     probing.ensure_marks(db, lambda: NOW)
     return db
 
@@ -53,7 +53,12 @@ class ProbingTest(unittest.TestCase):
         db.executemany("INSERT INTO ats_probes VALUES(?,?,'')",
                        [("acme.com.br", NOW - 3600), ("beta.com.br", NOW - 29 * 86400)])
         probing.ensure_marks(db, lambda: NOW)
-        self.assertEqual([r["domain"] for r in probing.pending(db, "gupy", 10, lambda: NOW)], ["beta.com.br"])
+        self.assertEqual([r["domain"] for r in probing.pending(db, "gupy", 10)], ["beta.com.br"])
+
+    def test_descarta_quem_nao_respondeu(self):
+        db = database()
+        db.execute("UPDATE companies SET state='unreachable' WHERE domain='acme.com.br'")
+        self.assertEqual([r["domain"] for r in probing.pending(db, "lever", 10)], ["beta.com.br"])
 
 
 if __name__ == "__main__":

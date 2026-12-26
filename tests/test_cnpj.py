@@ -83,8 +83,9 @@ class VisitOrderTests(unittest.TestCase):
         db.row_factory = sqlite3.Row
         db.executescript(SCHEMA_KB)
         for name, checked, priority in (("micro", None, 3), ("grande", None, 1), ("semente", None, None),
-                                        ("outra", None, 3), ("velha1", "2026-01-01", None), ("velha2", "2026-01-02", None)):
-            db.execute("INSERT INTO companies VALUES(?,?,?,?,?,?,?)", (name + ".com", name, "https://x", "", "", checked, "pending"))
+                                        ("outra", None, 3), ("velha1", "2026-01-01", None), ("velha2", "2026-01-02", None), ("morta", "2025-01-01", None)):
+            db.execute("INSERT INTO companies VALUES(?,?,?,?,?,?,?)", (name + ".com", name, "https://x", "", "", checked,
+                        "unreachable" if name == "morta" else "careers_found" if checked else "pending"))
             if priority:
                 db.execute("INSERT INTO company_priority VALUES(?,?)", (name + ".com", priority))
         self.assertEqual([r["name"] for r in pick_visits(db, 4)], ["semente", "grande", "velha1", "velha2"])

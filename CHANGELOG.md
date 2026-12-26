@@ -14,6 +14,7 @@ Todas as mudanças relevantes do JobFinder são documentadas neste arquivo, segu
 ### Changed
 - O serviço visita 8 empresas ao mesmo tempo (`--workers`).
 - Container `vagas`: releitura de quadros e sondagem saíram do ciclo de visitas; cada plataforma de vagas tem sua fila, segue o porte e espera sozinha quando responde 429.
+- Empresa sem resposta ou sem página de vagas é descartada: não é revisitada, e cada empresa é sondada uma única vez.
 - A coleta é contínua: a pausa de 15 minutos só acontece quando não há nada a visitar.
 - A fila de visitas reserva metade de cada rodada para revisitas e visita as empresas do CNPJ por porte.
 

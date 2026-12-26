@@ -276,12 +276,14 @@ def visit_company(db, client, run, company, page_budget=6):
 def pick_visits(db, limit, due_before=None):
     """Metade para empresas nunca visitadas e metade para revisitas, para uma carga grande não parar o resto.
 
+    Só volta a ser visitada a empresa em que se achou página de vagas: a que não respondeu ou não tem fica descartada
+    (o cadastro permanece, para a importação seguinte não a trazer de volta como nova).
     Entre as novas: primeiro as cadastradas por sementes e diretórios, depois as do CNPJ por porte.
     Vaga que sobrar de um lado é usada pelo outro.
     """
     new = db.execute("""SELECT c.* FROM companies c LEFT JOIN company_priority p USING(domain)
         WHERE c.last_checked IS NULL ORDER BY COALESCE(p.priority,0),c.domain LIMIT ?""", (limit,)).fetchall()
-    old = db.execute("""SELECT * FROM companies WHERE last_checked IS NOT NULL AND (? IS NULL OR last_checked<=?)
+    old = db.execute("""SELECT * FROM companies WHERE last_checked IS NOT NULL AND state='careers_found' AND (? IS NULL OR last_checked<=?)
         ORDER BY last_checked,domain LIMIT ?""", (due_before, due_before, limit)).fetchall()
     first = new[:max(limit - len(old), limit - limit // 2)]
     return first + old[:limit - len(first)]
