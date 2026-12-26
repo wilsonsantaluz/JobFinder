@@ -5,9 +5,22 @@ services:
     image: jobfinder:latest
     container_name: jobfinder-catalog
     restart: unless-stopped
-    command: ["python","-m","jobfinder","catalog","--db","/var/lib/jobfinder/jobfinder.sqlite3","--config","config/discovery_sources.json","run","--tasks","20","--visits","240","--workers","8","--interval","900"]
+    command: ["python","-m","jobfinder","catalog","--db","/var/lib/jobfinder/jobfinder.sqlite3","--config","config/discovery_sources.json","run","--tasks","20","--visits","240","--workers","8","--interval","900","--boards","0","--probes","0"]
     volumes: ["jobfinder-data:/var/lib/jobfinder"]
     mem_limit: 768m
+  vagas:
+    # Relê os quadros de vagas e sonda as plataformas (uma fila por plataforma), sem segurar as visitas do catalog.
+    image: jobfinder:latest
+    container_name: jobfinder-vagas
+    restart: unless-stopped
+    depends_on: [catalog]
+    command: ["python","-m","jobfinder","catalog","--db","/var/lib/jobfinder/jobfinder.sqlite3","--config","config/discovery_sources.json","vagas"]
+    volumes: ["jobfinder-data:/var/lib/jobfinder"]
+    mem_limit: 512m
+    cpus: 1.0
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    logging: {driver: json-file, options: {max-size: "5m", max-file: "3"}}
   cnpj:
     # Uma vez por dia confere se a Receita publicou um mês novo dos dados abertos do CNPJ e cadastra as empresas de
     # tecnologia do país. Os ZIPs do mês (cerca de 7 GB) ficam no volume; o mês anterior é apagado após a importação.

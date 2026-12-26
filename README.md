@@ -117,7 +117,7 @@ flowchart LR
     CADDY --> TUN["Cloudflare Tunnel"] --> BR["Navegador"]
 ```
 
-Os dois escritores do banco de vagas (`catalog` e `render`) vivem na camada `ingestion/` e se coordenam pelo próprio SQLite em modo WAL; site e painel abrem o banco com `mode=ro` e `PRAGMA query_only`.
+Os escritores do banco de vagas (`catalog`, `vagas`, `cnpj` e `render`) vivem na camada `ingestion/` e se coordenam pelo próprio SQLite em modo WAL; site e painel abrem o banco com `mode=ro` e `PRAGMA query_only`.
 
 Quatro ideias de projeto sustentam o resto:
 
@@ -225,7 +225,7 @@ tests/                        Unitários, API (TestClient), render e guardrails
 AGENTS.md                     Contrato arquitetural para engenheiros e agentes de IA
 CONTRIBUTING.md  CHANGELOG.md  pyproject.toml   Contribuição, versões e metadados do pacote
 Dockerfile                    Multi-stage: web-build → base → app (guardrails + testes) → render-deps/render (Chromium)
-docker-compose.yml            catalog · dashboard · site · render · backup · auth(Caddy) · cloudflared · runner
+docker-compose.yml            catalog · vagas · cnpj · dashboard · site · render · backup · auth(Caddy) · cloudflared · runner
 .github/workflows/            ci.yml (PRs e pushes) e deploy.yml (push na main, runner self-hosted)
 deploy/                       forward.py, templates Caddy/cloudflared, runner de CI, units systemd
 ```
@@ -237,6 +237,8 @@ Detalhes em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DOMAIN-MODEL.md]
 ## Como a coleta funciona
 
 O serviço `python -m jobfinder catalog run` executa **ciclos** em sequência (só espera 15 min quando não há nada a fazer). Cada ciclo faz, nesta ordem:
+
+No servidor, a releitura de quadros e a sondagem rodam à parte, no container `vagas` (`jobfinder catalog vagas`), e o `catalog` usa `--boards 0 --probes 0`.
 
 1. **Diretórios de empresas** (`--tasks`, padrão 20): consome a fila de tarefas dos adaptadores de associações (`member_links`, `member_table`, `heading_members`, `acate_profiles`). Só importa links **explicitamente rotulados** como site do associado; nunca todos os links da página.
 2. **Visita a empresas** (`--visits`, padrão 30): abre o site institucional, procura links de carreira (`trabalhe conosco`, `careers`, `vagas`…) dentro do domínio e em ATS conhecidos, e extrai vagas `JobPosting` em JSON-LD.
@@ -534,7 +536,7 @@ Modelos sem segredos em `deploy/edge/`. O túnel é criado com `cloudflared tunn
 `.github/workflows/deploy.yml` roda **somente em push na `main`** (nunca em pull request), no runner `[self-hosted, jobfinder]`:
 
 1. `docker compose build` — compila a SPA, roda `check_guardrails`, o typecheck e os testes dentro do build;
-2. `docker compose up -d catalog dashboard site backup render` — recria só o que mudou, **preservando o volume do SQLite**;
+2. `docker compose up -d catalog vagas cnpj dashboard site backup render` — recria só o que mudou, **preservando o volume do SQLite**;
 3. Health check de painel e site (até 90 s); falha com logs se não responderem.
 
 Os serviços de borda (`auth`, `cloudflared`) e o próprio runner não são recriados pelo deploy.

@@ -37,7 +37,7 @@ flowchart LR
 
 - Container `cnpj`: importa mensalmente, dos dados abertos da Receita Federal, as empresas de tecnologia ativas do Brasil ([ADR-0007](adr/0007-cnpj-open-data-discovery.md)).
 - Adaptador **TOTVS Atração de Talentos** e descoberta de empresas pelo portal Novo Trampo.
-- Coleta contínua com 8 visitas em paralelo; a sondagem de ATS segue o porte e respeita o 429.
+- Coleta contínua com 8 visitas em paralelo; a sondagem de ATS roda em serviço próprio (`vagas`), uma fila por plataforma, sem segurar as visitas.
 
 ## Próximo — Ampliar a descoberta
 

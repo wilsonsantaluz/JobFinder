@@ -5,6 +5,7 @@ import logging
 import time
 from pathlib import Path
 
+from jobfinder.cli.vagas import watch
 from jobfinder.infra.http_client import DiscoveryClient
 from jobfinder.ingestion.catalog import connect, cycle, export_csv, initialize, status
 from jobfinder.ingestion.discovery import positive
@@ -38,6 +39,9 @@ def main(argv=None):
     run.add_argument("--boards", type=int, default=40, help="boards de ATS relidos por rodada (0 desliga)")
     run.add_argument("--probes", type=int, default=25, help="empresas sondadas por rodada para achar boards (0 desliga)")
     run.add_argument("--seeds", default="ats_seeds.json")
+    vagas = sub.add_parser("vagas", help="relê quadros e sonda plataformas de vagas, sem visitar sites")
+    vagas.add_argument("--boards", type=positive, default=40)
+    vagas.add_argument("--seeds", default="ats_seeds.json")
     a = p.parse_args(argv)
     if a.command == "run" and a.visits < 0:
         p.error("--visits deve ser >= 0")
@@ -56,6 +60,9 @@ def main(argv=None):
             print(json.dumps({"new_companies": initialize(db, config), **status(db)}, ensure_ascii=False))
             return 0
         seeds = a.seeds if Path(a.seeds).exists() else str(Path(a.config).with_name(a.seeds))
+        if a.command == "vagas":
+            watch(db, a.db, config, seeds, a.boards)
+            return 0
         while True:
             # Clientes novos a cada rodada: o cache de robots.txt não cresce sem limite.
             client = DiscoveryClient()
