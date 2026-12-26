@@ -2,18 +2,28 @@
 import ipaddress
 import json
 import socket
+import ssl
 import time
 from http.client import HTTPException, IncompleteRead
 from urllib.error import HTTPError
 from urllib.parse import urljoin, urlsplit, urlunsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 from urllib.robotparser import RobotFileParser
 
 from jobfinder.domain.text import norm
+from jobfinder.paths import CONFIG_DIR
 
 # Domínios excluídos (vazio por decisão do proprietário em 2026-12-23; robots.txt e limites por host continuam valendo).
 BLOCKED = ()
 USER_AGENT = "JobFinder/0.2 (+https://jobfinder.wrluz.com; job search crawler)"
+
+
+def tls_handler():
+    """Verificação normal de certificado, mais os intermediários públicos que alguns sites deixam de enviar."""
+    context = ssl.create_default_context()
+    for pem in sorted((CONFIG_DIR / "certs").glob("*.pem")):
+        context.load_verify_locations(cafile=str(pem))
+    return HTTPSHandler(context=context)
 
 
 def check_url(url):
@@ -77,7 +87,7 @@ class Client:
     max_bytes = 5_000_000
 
     def __init__(self, interval=1.0):
-        self.opener = build_opener(GuardedRedirect())
+        self.opener = build_opener(tls_handler(), GuardedRedirect())
         self.interval = interval
         self.last_request = {}
         self.robots = {}
@@ -139,7 +149,7 @@ class DiscoveryClient(Client):
             def redirect_request(self, *args, **kwargs):
                 return None
         super().__init__(interval)
-        self.opener = build_opener(NoRedirect())
+        self.opener = build_opener(tls_handler(), NoRedirect())
 
     def get(self, url, headers=None):
         host = safe_url(url)

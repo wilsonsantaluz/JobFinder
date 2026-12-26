@@ -8,6 +8,9 @@ Todas as mudanças relevantes do JobFinder são documentadas neste arquivo, segu
 - Adaptador **TOTVS Atração de Talentos** (`atracaodetalentos.totvs.app`) e descoberta de empresas pelo portal Novo Trampo.
 - Container `cnpj` (comando `jobfinder cnpj`): a cada mês publicado pela Receita, cadastra as empresas de tecnologia ativas do país, com o site tirado do domínio do e-mail (o e-mail não é guardado).
 
+### Fixed
+- O Novo Trampo envia o certificado intermediário errado: o intermediário público correto (GlobalSign) acompanha o projeto em `config/certs/`, com a verificação ligada.
+
 ### Changed
 - A coleta é contínua: a pausa de 15 minutos só acontece quando não há nada a visitar.
 - A fila de visitas reserva metade de cada rodada para revisitas e visita as empresas do CNPJ por porte.

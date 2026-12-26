@@ -48,6 +48,12 @@ flowchart LR
 | **Limpeza do histórico de observações** | Banco para de crescer sem limite com a coleta contínua |
 | **Indicadores da importação no painel** (mês importado, empresas, quantas têm página de vagas) | Somente leitura, com teste em `tests/test_dashboard.py` |
 
+## Condicional — Migrar para PostgreSQL
+
+Só se o SQLite passar a limitar a operação. Sinais: erros `database is locked` recorrentes nos logs, importação do CNPJ esperando para gravar, site ou painel lentos durante a coleta, ou visitas em paralelo presas na escrita.
+
+A migração exige ADR própria: o núcleo hoje é só biblioteca padrão (um driver como `psycopg` muda essa regra), as consultas e migrações são específicas do SQLite e o backup precisa ser refeito.
+
 ## v1.2 — Cobertura de Fontes e Qualidade de Dados
 
 | Item | Camada / Pacote alvo | Ports / Contratos | Guardrails inegociáveis | Critério de aceite |
