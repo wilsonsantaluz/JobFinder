@@ -53,6 +53,9 @@ CREATE TABLE IF NOT EXISTS postings (
 CREATE INDEX IF NOT EXISTS idx_postings_open ON postings(status,last_seen);
 CREATE INDEX IF NOT EXISTS idx_postings_first ON postings(first_seen);
 CREATE INDEX IF NOT EXISTS idx_postings_board ON postings(ats,board,status);
+CREATE TABLE IF NOT EXISTS company_priority (
+ domain TEXT PRIMARY KEY, priority INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS ats_probes (
  domain TEXT PRIMARY KEY, probed_at REAL NOT NULL, found TEXT NOT NULL DEFAULT ''
 );
@@ -247,17 +250,27 @@ def slug_candidates(name, domain):
     return out[:3]
 
 
-def probe_company(db, client, company, clock=time.time):
-    """Tenta cada ATS com os slugs candidatos. Aceita só com evidência de identidade."""
-    found = []
+def probe_company(db, client, company, clock=time.time, throttled=None):
+    """Tenta cada ATS com os slugs candidatos. Aceita só com evidência de identidade.
+
+    `throttled` junta os ATS que responderam 429 na rodada: ficam de fora até a próxima.
+    """
+    throttled = set() if throttled is None else throttled
+    found, skipped = [], False
     label = (company["domain"] or "").lower().split(".")[0]
     for slug in slug_candidates(company["name"], company["domain"]):
         for ats in PROBE_ORDER:
             if ats in ("recruitee", "gupy", "inhire", "solides") and not LABEL.match(slug):
                 continue
+            if ats in throttled:
+                skipped = True
+                continue
             try:
                 raw = ADAPTERS[ats](client, slug)
-            except HTTPError:
+            except HTTPError as exc:
+                if exc.code == 429:
+                    throttled.add(ats)
+                    skipped = True
                 continue
             except (OSError, ValueError, KeyError, TypeError):
                 continue
@@ -269,7 +282,9 @@ def probe_company(db, client, company, clock=time.time):
     with db:
         for ats, slug in found:
             add_board(db, ats, slug, company["name"], company["domain"], "probe", clock())
-        db.execute("INSERT OR REPLACE INTO ats_probes VALUES(?,?,?)", (company["domain"], clock(),
+        # Sondagem incompleta por limite do ATS volta em um dia, não em um mês.
+        probed_at = clock() - (PROBE_INTERVAL - 86400 if skipped else 0)
+        db.execute("INSERT OR REPLACE INTO ats_probes VALUES(?,?,?)", (company["domain"], probed_at,
                    ",".join(f"{a}:{s}" for a, s in found)))
     return found
 
@@ -279,9 +294,12 @@ def probe_batch(db, client, limit, clock=time.time):
         return []
     cutoff = clock() - PROBE_INTERVAL
     rows = db.execute("""SELECT c.domain,c.name FROM companies c LEFT JOIN ats_probes p USING(domain)
-        WHERE p.domain IS NULL OR p.probed_at<? ORDER BY p.probed_at IS NOT NULL,p.probed_at,c.domain LIMIT ?""",
+        LEFT JOIN company_priority y USING(domain)
+        WHERE p.domain IS NULL OR p.probed_at<?
+        ORDER BY p.probed_at IS NOT NULL,p.probed_at,COALESCE(y.priority,0),c.domain LIMIT ?""",
         (cutoff, limit)).fetchall()
-    return [{"domain": r["domain"], "found": probe_company(db, client, r, clock)} for r in rows]
+    throttled = set()
+    return [{"domain": r["domain"], "found": probe_company(db, client, r, clock, throttled)} for r in rows]
 
 
 def sync(db, client, scan_limit=40, probe_limit=25, seeds_path=None, clock=time.time):

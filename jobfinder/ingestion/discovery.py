@@ -287,7 +287,7 @@ def pick_visits(db, limit, due_before=None):
     return first + old[:limit - len(first)]
 
 
-def run_discovery(db, client, config, limit, page_budget, due_before=None):
+def run_discovery(db, client, config, limit, page_budget, due_before=None, visit_many=None):
     """Grava empresa por empresa: a escrita não fica presa durante a rodada toda."""
     db.row_factory = sqlite3.Row
     db.executescript(SCHEMA + SCHEMA_KB)
@@ -297,11 +297,15 @@ def run_discovery(db, client, config, limit, page_budget, due_before=None):
         for source in config.get("directories", []):
             if source.get("adapter") == "member_links":
                 added += discover_directory(db, client, run, source)
-    visits = []
-    for row in pick_visits(db, limit, due_before):
-        with db:
-            visits.append(visit_company(db, client, run, row, page_budget))
-        time.sleep(WRITE_GAP)                     # dá a vez a quem também grava (importador, job noturno)
+    rows = pick_visits(db, limit, due_before)
+    if visit_many:                                # várias ao mesmo tempo (ver ingestion/parallel.py)
+        visits = visit_many(rows, run, page_budget)
+    else:
+        visits = []
+        for row in rows:
+            with db:
+                visits.append(visit_company(db, client, run, row, page_budget))
+            time.sleep(WRITE_GAP)                 # dá a vez a quem também grava (importador, job noturno)
     with db:
         db.execute("UPDATE discovery_runs SET finished_at=?,discovered=?,visited=? WHERE id=?", (utcnow(), added, len(visits), run))
     return {"run_id": run, "new_companies": added, "visited": len(visits), "total_companies": db.execute("SELECT count(*) FROM companies").fetchone()[0],

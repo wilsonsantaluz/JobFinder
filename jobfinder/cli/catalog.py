@@ -32,6 +32,7 @@ def main(argv=None):
     run.add_argument("--interval", type=positive, default=900, help="espera, em segundos, quando não há nada a visitar")
     run.add_argument("--tasks", type=positive, default=20)
     run.add_argument("--visits", type=int, default=30, help="0 apenas expande catálogo")
+    run.add_argument("--workers", type=positive, default=1, help="empresas visitadas ao mesmo tempo")
     run.add_argument("--page-budget", type=positive, default=6)
     run.add_argument("--revisit-hours", type=positive, default=48)
     run.add_argument("--boards", type=int, default=40, help="boards de ATS relidos por rodada (0 desliga)")
@@ -60,7 +61,7 @@ def main(argv=None):
             client = DiscoveryClient()
             ats_client = DiscoveryClient(interval=1.0)
             ats_client.max_bytes = 25_000_000
-            result = cycle(db, client, config, a.tasks, a.visits, a.page_budget, a.revisit_hours, a.boards, a.probes, seeds, ats_client)
+            result = cycle(db, client, config, a.tasks, a.visits, a.page_budget, a.revisit_hours, a.boards, a.probes, seeds, ats_client, a.workers)
             LOGGER.info("%s", json.dumps(result, ensure_ascii=False))
             if a.once:
                 break

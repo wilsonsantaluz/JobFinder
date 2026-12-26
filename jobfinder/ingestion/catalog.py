@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.error import HTTPError
 
 from jobfinder.infra.db import connect_wal
-from jobfinder.infra.http_client import domain_key, safe_url, same_site
+from jobfinder.infra.http_client import DiscoveryClient, domain_key, safe_url, same_site
 from jobfinder.ingestion import ats
 from jobfinder.ingestion.directories import (
     acate_links,
@@ -18,6 +18,7 @@ from jobfinder.ingestion.directories import (
 )
 from jobfinder.ingestion.discovery import SCHEMA_KB, add_company, run_discovery
 from jobfinder.ingestion.legacy_greenhouse import SCHEMA
+from jobfinder.ingestion.parallel import database_path, visit_parallel
 from jobfinder.ingestion.queue import QUEUE_SCHEMA, claim, enqueue, finish, retry_after
 
 LOGGER = logging.getLogger("jobfinder.catalog")
@@ -142,7 +143,7 @@ def process(db, client, task, source, clock=time.time):
         return 0
 
 
-def cycle(db, client, config, task_limit, visit_limit, page_budget, revisit_hours, boards=0, probes=0, seeds=None, ats_client=None):
+def cycle(db, client, config, task_limit, visit_limit, page_budget, revisit_hours, boards=0, probes=0, seeds=None, ats_client=None, workers=1):
     sources = load_sources(config)
     added = initialize(db, config)
     now = time.time()
@@ -169,7 +170,12 @@ def cycle(db, client, config, task_limit, visit_limit, page_budget, revisit_hour
     visited = 0
     if visit_limit:
         cutoff = (datetime.now(timezone.utc) - timedelta(hours=revisit_hours)).isoformat()
-        result = run_discovery(db, client, {"seeds": [], "directories": []}, visit_limit, page_budget, due_before=cutoff)
+        path, many = database_path(db), None
+        if workers > 1 and path:
+            def many(rows, run, budget):
+                return visit_parallel(path, rows, run, budget, workers, DiscoveryClient)
+        result = run_discovery(db, client, {"seeds": [], "directories": []}, visit_limit, page_budget,
+                               due_before=cutoff, visit_many=many)
         visited = result["visited"]
     vagas = None
     if boards or probes:

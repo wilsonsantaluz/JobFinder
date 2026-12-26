@@ -11,8 +11,8 @@ def readonly(path, timeout=5):
     return db
 
 
-def connect_wal(path, timeout=30):
-    db = sqlite3.connect(path, timeout=timeout)
+def connect_wal(path, timeout=30, check_same_thread=True):
+    db = sqlite3.connect(path, timeout=timeout, check_same_thread=check_same_thread)
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA journal_mode=WAL")
     db.execute("PRAGMA foreign_keys=ON")

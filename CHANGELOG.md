@@ -12,6 +12,7 @@ Todas as mudanças relevantes do JobFinder são documentadas neste arquivo, segu
 - O Novo Trampo envia o certificado intermediário errado: o intermediário público correto (GlobalSign) acompanha o projeto em `config/certs/`, com a verificação ligada.
 
 ### Changed
+- O serviço visita 8 empresas ao mesmo tempo (`--workers`); a sondagem de ATS segue o porte e para no ATS que responder 429.
 - A coleta é contínua: a pausa de 15 minutos só acontece quando não há nada a visitar.
 - A fila de visitas reserva metade de cada rodada para revisitas e visita as empresas do CNPJ por porte.
 
